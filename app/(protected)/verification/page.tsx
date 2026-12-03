@@ -25,6 +25,7 @@ export default function VerificationPage() {
       <h2 className="mt-2 break-words font-bold">{event.name}</h2><p className="mt-2 text-sm text-slate-500">{event.dates.join('、') || '日程未定'}</p>
       <div className="mt-4 flex flex-col items-start gap-3 text-sm">
         <Link href={`/seminars/${event.id}`} className="rounded-lg bg-sky-800 px-4 py-2 font-bold text-white">イベントを開く</Link>
+        <Link href={`/verification/materials/${event.id}`} className="text-sky-800 underline">資料フォルダ連携を試す</Link>
         <Link href={`/seminars/${event.id}/staff-attendance`} className="text-sky-800 underline">講師・サポートの出欠予定</Link>
         <Link href={`/seminars/${event.id}/lunch`} className="text-sky-800 underline">昼食の手配</Link>
         <Link href={`/seminars/${event.id}/tasks`} className="text-sky-800 underline">タスク・期限管理</Link>
