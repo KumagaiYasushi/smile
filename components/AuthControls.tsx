@@ -23,7 +23,7 @@ export default function AuthControls({role,verification=false}:{role:'member'|'a
   },[open]);
   async function logout(){setBusy(true);try{const response=await fetch('/api/auth/logout',{method:'POST'});if(!response.ok)throw new Error();window.location.assign('/login');}catch{setError('ログアウトに失敗しました。もう一度お試しください。');setBusy(false);}}
   const groups:{label:string;kind:'work'|'plan'|'people'|'settings';links:string[][]}[]=[
-    {label:'日々の運営',kind:'work',links:[['/home','HOME'],['/','イベント一覧'],['/event-status','イベント状況'],['/dashboard','ダッシュボード'],['/my-page','メンバー個人ページ']]},
+    {label:'日々の運営',kind:'work',links:[['/home','HOME'],['/','イベント一覧'],['/event-status','イベント状況'],['/dashboard','ダッシュボード'],['/my-page','メンバー個人ページ'],['/feedback','改善リスト']]},
     {label:'企画・準備',kind:'plan',links:[['/seminars/new','＋ 新規イベント']]},
     {label:'名簿・会場',kind:'people',links:[['/society-members','講師・サポート名簿'],['/external-lecturers','外部講師リスト'],['/venues','会場台帳']]},
     {label:'連携・管理',kind:'settings',links:[['/mail-history','メール送信履歴'],['/gmail','Gmail連携'],['/calendar','Googleカレンダー連携'],['/settings','システム設定'],['/backups','バックアップの確認'],...(role==='admin'?[['/admin/users','アカウント一覧']]:[]),...(verification?[['/verification','検証ページ']]:[])]},
