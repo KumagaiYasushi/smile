@@ -55,4 +55,4 @@ Mac確認済みの各更新ZIPと、後続更新を重ねた最終ソースを�
 
 ## サーバー移行の準備を続ける場合
 
-利用者が本番サーバー保存を次の項目に選んだ。移行用ソースは `codex/server-storage-preparation`、この環境の専用作業フォルダは `/workspace/smile-server-storage`。稼働中の共通確認画面の `.next` と分けてビルド・検証した。Renderの有料サービスは準備モードでLive。Macデータの配置・サーバーDropbox接続・通常起動はこれから。[移行手順](server-migration.md) に従い、Render画面内のShellからDropboxの暗号化コピーを取得・照合する。Cloudの架空データをMacの移行元として使わない。
+移行用ソースは `codex/server-storage-preparation`、この環境の専用作業フォルダは `/workspace/smile-server-storage`。稼働中の共通確認画面の `.next` と分けてビルド・検証した。RenderへのMacデータの初回配置・Dropbox接続・保存/取得/照合・通常起動が成功し、PCの業務画面とバックアップ稼働、スマートフォンのログインと参加者一覧を利用者が確認済み。利用先は `https://smile-persistent-review.onrender.com`。次の開発はこの移行用ブランチの最新ソースから作業ブランチを作り、稼働サーバーとは別の架空DBで確認する。Cloudの架空データや職場iMacの旧DBをサーバーへ取り込まず、Macのローカル版は停止したまま予備として保持する。詳細と残る運用確認は [移行手順](server-migration.md)。
