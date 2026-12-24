@@ -3,7 +3,8 @@ import {usePathname} from 'next/navigation';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 
-function MenuIcon({kind}:{kind:'work'|'plan'|'people'|'settings'}) {
+function MenuIcon({kind}:{kind:'work'|'plan'|'people'|'settings'|'feedback'}) {
+  if(kind==='feedback')return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5 shrink-0"><path d="M7 18l-4 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7Z"/><path d="M7 8h10M7 12h7"/></svg>;
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-5 w-5 shrink-0">{kind==='work'?<><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4m8-4v4M4 11h16m-11 5h2m3 0h2"/></>:kind==='plan'?<><path d="M9 5H5v16h14V5h-4"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m8 14 2 2 5-5"/></>:kind==='people'?<><circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m3 10v-3a6 6 0 0 0-3-5"/></>:<><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></>}</svg>;
 }
 
@@ -34,7 +35,7 @@ export default function AuthControls({role,verification=false}:{role:'member'|'a
     <div id="system-menu-panel" className={`${open?'block':'hidden'} absolute inset-x-0 top-[calc(100%_+_0.5rem)] z-50 max-h-[min(75dvh,var(--system-menu-space,75dvh))] group-data-[menu-side=above]:bottom-[calc(100%_+_0.5rem)] group-data-[menu-side=above]:top-auto overflow-y-auto overscroll-contain rounded-3xl border border-sky-200 bg-white p-3 shadow-xl lg:static lg:block lg:max-h-none lg:overflow-visible lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none`}>
       <nav aria-label="システムメニュー" className="min-w-0 space-y-4">{groups.map(group=><div key={group.label}>
         <p className="mb-1 px-3 text-xs font-bold tracking-wide text-slate-500">{group.label}</p>
-        <div className="grid min-w-0 grid-cols-1 gap-1">{group.links.map(([href,label])=><Link key={href} href={href} aria-current={pathname===href?'page':undefined} onClick={()=>setMenu({path:pathname,open:false})} className={`app-menu-link flex min-h-12 min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm [overflow-wrap:anywhere] ${href==='/seminars/new'?'border border-orange-200 bg-orange-50 font-bold text-orange-900 hover:bg-orange-100':pathname===href?'bg-cyan-50 font-bold text-sky-900':'text-slate-700 hover:bg-sky-50'}`}><MenuIcon kind={group.kind}/><span>{label}</span></Link>)}</div>
+        <div className="grid min-w-0 grid-cols-1 gap-1">{group.links.map(([href,label])=><Link key={href} href={href} aria-current={pathname===href?'page':undefined} onClick={()=>setMenu({path:pathname,open:false})} className={`app-menu-link flex min-h-12 min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm [overflow-wrap:anywhere] ${href==='/feedback'?'app-menu-link-feedback':href==='/seminars/new'?'border border-orange-200 bg-orange-50 font-bold text-orange-900 hover:bg-orange-100':pathname===href?'bg-cyan-50 font-bold text-sky-900':'text-slate-700 hover:bg-sky-50'}`}><MenuIcon kind={href==='/feedback'?'feedback':group.kind}/><span>{label}</span></Link>)}</div>
       </div>)}
         <button type="button" onClick={logout} disabled={busy} className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-left text-sm text-slate-700 hover:bg-slate-100 disabled:opacity-60">ログアウト</button>
       </nav>{error&&<p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}

@@ -143,6 +143,18 @@ body {
 .app-menu { box-shadow: 0 6px 24px rgb(37 106 134 / 5%); }
 .app-menu-link { transition: background-color .15s, color .15s, box-shadow .15s; }
 .app-menu-link[aria-current="page"] { box-shadow: inset 3px 0 #0891b2; }
+.app-menu-link-feedback {
+  border: 2px solid #be123c;
+  background: #be123c;
+  color: #fff;
+  font-weight: 700;
+}
+.app-menu-link-feedback:hover { border-color: #9f1239; background: #9f1239; }
+.app-menu-link-feedback[aria-current="page"] {
+  border-color: #9f1239;
+  background: #9f1239;
+  box-shadow: inset 3px 0 #fff;
+}
 .ui-button {
   display: inline-flex;
   align-items: center;
