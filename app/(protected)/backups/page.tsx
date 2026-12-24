@@ -58,7 +58,7 @@ export default function BackupsPage() {
     {data && <>
       <p className={styles.hint}>一覧取得：{time(data.checked_at)}（日本時間）{loading ? ' ／ 更新中は前回の一覧を表示しています。' : ''}</p>
       {!data.supported ? <section className={styles.help}><h2>この環境の保存先は未対応です</h2><p>{data.reason}</p></section> : <>
-        <section aria-label="バックアップの保存先" className={styles.location}><h2>保存先</h2><p className={styles.path}>{data.path}</p><p className={`${styles.hint} mt-2`}>このMac内の保存先です。外付けディスクや別の場所への保存状況は、この画面では確認していません。</p></section>
+        <section aria-label="バックアップの保存先" className={styles.location}><h2>保存先</h2><p className={styles.path}>{data.path}</p><p className={`${styles.hint} mt-2`}>このシステムが動いている端末・サーバー内の更新前コピーです。別の場所への保存状況は、上段のDropboxの結果を確認してください。</p></section>
         <dl className={styles.overview}><div><dt>表示中のコピー</dt><dd>{data.items.length}件{data.limited ? '（最新50件）' : ''}</dd></div><div><dt>最新のデータファイル更新日時</dt><dd>{latest ? `${time(latest.saved_at)}（日本時間）` : '記録なし'}</dd></div></dl>
         <p className={styles.hint}>日時は保存ファイルの更新日時です。コピーや移動で変わる場合があるため、バックアップ完了日時とは限りません。新しい順に最大50件を表示します。</p>
         {!data.items.length && <p className={styles.empty}>更新前のコピーは見つかりませんでした。この表示だけでは、別の保存先にバックアップがあるかは判断できません。</p>}

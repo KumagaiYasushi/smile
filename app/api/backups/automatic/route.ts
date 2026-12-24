@@ -6,7 +6,8 @@ import { TaskError } from '@/types/task';
 export const runtime = 'nodejs';
 const manager = () => createAutomaticBackup(process.env.SMILE_DATA_DIR ?? join(process.cwd(), 'data'), {
   enabled: process.env.SMILE_VERIFICATION_MODE === '1' && process.env.SMILE_AUTOMATIC_BACKUP === '1' && process.env.SMILE_VERIFICATION_EPHEMERAL !== '1',
-  backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT,
+    backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT, projectRoot: process.env.SMILE_BACKUP_PROJECT_DIR,
+    storage: process.env.SMILE_PERSISTENT_MOUNT_PATH ? 'server' : 'local',
 });
 function failure(error: unknown) {
   return privateJson({ error: error instanceof TaskError ? error.message : '自動保存先を確認できませんでした。空き容量・権限と設定を確認してください。' }, error instanceof TaskError ? error.status : 500);

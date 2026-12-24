@@ -8,7 +8,7 @@ export type AutomaticBackupItem = {
   reason: 'daily' | 'manual'; check: RestoreCheck | null;
 };
 export type AutomaticBackupStatus = {
-  supported: boolean; reason: string; path: string | null; checked_at: string;
+  supported: boolean; reason: string; path: string | null; checked_at: string; storage: 'local' | 'server';
   worker: 'running' | 'stopped'; retention_days: 30; items: AutomaticBackupItem[]; limited: boolean;
   last_failure: string | null; attention: boolean;
 };

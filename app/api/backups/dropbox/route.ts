@@ -7,7 +7,7 @@ import { TaskError } from '@/types/task';
 export const runtime = 'nodejs';
 function service() {
   const directory = process.env.SMILE_DATA_DIR ?? join(process.cwd(), 'data');
-  const manager = createAutomaticBackup(directory, { enabled: process.env.SMILE_VERIFICATION_MODE === '1' && process.env.SMILE_AUTOMATIC_BACKUP === '1' && process.env.SMILE_VERIFICATION_EPHEMERAL !== '1', backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT });
+  const manager = createAutomaticBackup(directory, { enabled: process.env.SMILE_VERIFICATION_MODE === '1' && process.env.SMILE_AUTOMATIC_BACKUP === '1' && process.env.SMILE_VERIFICATION_EPHEMERAL !== '1', backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT, projectRoot: process.env.SMILE_BACKUP_PROJECT_DIR });
   return createDropboxBackup(directory, { manager, backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT });
 }
 function failed(error: unknown) { return privateJson({ error: error instanceof TaskError ? error.message : 'Dropboxの保存状況を確認できませんでした。接続設定を確認してください。' }, error instanceof TaskError ? error.status : 500); }

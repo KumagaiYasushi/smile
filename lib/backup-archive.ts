@@ -39,11 +39,11 @@ export async function encryptSnapshot(directory: string, output: string, secret:
   } catch { rmSync(output, { force: true }); throw invalid(); }
   finally { if (archive.exitCode === null) archive.kill('SIGTERM'); key.fill(0); }
 }
-/** Authenticates and extracts into a private temporary directory, checks the DB, then removes it. */
-export async function inspectEncryptedSnapshot(file: string, credential: string | { key: string; salt: string }): Promise<RestoreCheck> {
+/** Gives a trusted CLI a verified private copy; always removes the copy afterwards. */
+export async function withEncryptedSnapshot<T>(file: string, credential: string | { key: string; salt: string }, consume: (directory: string, check: RestoreCheck) => Promise<T>, temporaryRoot?: string): Promise<T> {
   let temporary: string | undefined; let key: Buffer | undefined;
   try {
-    const stat = lstatSync(file); if (!stat.isFile() || stat.isSymbolicLink() || stat.size <= headerSize + 16 || stat.size > ARCHIVE_LIMIT) throw invalid();
+    const stat = lstatSync(file); if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size <= headerSize + 16 || stat.size > ARCHIVE_LIMIT) throw invalid();
     const header = Buffer.alloc(headerSize), tag = Buffer.alloc(16), fd = openSync(file, 'r');
     try { if (readSync(fd, header, 0, header.length, 0) !== header.length || readSync(fd, tag, 0, tag.length, stat.size - 16) !== tag.length) throw invalid(); } finally { closeSync(fd); }
     if (!header.subarray(0, magic.length).equals(magic)) throw invalid();
@@ -51,7 +51,7 @@ export async function inspectEncryptedSnapshot(file: string, credential: string 
     const secret = typeof credential === 'string' ? recoveryKey(credential, salt) : credential;
     if (!/^[a-f0-9]{64}$/.test(secret.key) || secret.salt !== salt) throw invalid();
     key = Buffer.from(secret.key, 'hex'); const decipher = createDecipheriv('aes-256-gcm', key, header.subarray(magic.length + 16)); decipher.setAAD(header); decipher.setAuthTag(tag);
-    temporary = mkdtempSync(join(realpathSync(tmpdir()), 'smile-dropbox-restore-')); chmodSync(temporary, 0o700);
+    temporary = mkdtempSync(join(realpathSync(temporaryRoot ?? tmpdir()), 'smile-dropbox-restore-')); chmodSync(temporary, 0o700);
     const tar = join(temporary, 'snapshot.tar');
     await pipeline(createReadStream(file, { start: headerSize, end: stat.size - 17 }), decipher, createGunzip(), bounded(ARCHIVE_LIMIT), createWriteStream(tar, { flags: 'wx', mode: 0o600 }));
     // Authentication has completed before tar sees any input. Only fixed regular members are accepted.
@@ -61,7 +61,12 @@ export async function inspectEncryptedSnapshot(file: string, credential: string 
     const restored = join(temporary, 'restored'); mkdirSync(restored, { mode: 0o700 });
     execFileSync('tar', ['-xf', tar, '-C', restored, '--no-same-owner', '--no-same-permissions', '--', ...entries], { timeout: 30000, stdio: 'ignore' });
     for (const name of entries) { const path = join(restored, name); const s = lstatSync(path); if (!s.isFile() || s.nlink !== 1 || s.size > (name === 'seminars.db' ? 256 * 1024 * 1024 : 262144)) throw invalid(); chmodSync(path, 0o600); }
-    return inspectRestoredSnapshot(restored);
+    return await consume(restored, inspectRestoredSnapshot(restored));
   } catch { throw invalid(); }
   finally { key?.fill(0); if (temporary) rmSync(temporary, { recursive: true, force: true }); }
+}
+
+/** Authenticates and checks an isolated copy, without retaining or installing it. */
+export async function inspectEncryptedSnapshot(file: string, credential: string | { key: string; salt: string }): Promise<RestoreCheck> {
+  return withEncryptedSnapshot(file, credential, async (_directory, check) => check);
 }

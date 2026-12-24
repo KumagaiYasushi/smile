@@ -13,7 +13,7 @@ function Check({ result }: { result: RestoreCheck }) {
     <dl className={styles.counts}>{([['events', 'イベント'], ['participants', '参加者'], ['receipts', '発行済み領収書'], ['drafts', 'メール下書き'], ['accounts', 'アカウント']] as const).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{result.counts[key].toLocaleString()}件</dd></div>)}</dl>
     {result.paid_total !== null && <p>入金済みの実入金額合計：¥{BigInt(result.paid_total).toLocaleString('ja-JP')}</p>}
     <p className={`${styles.hint} mt-2`}>確認日時：{time(result.checked_at)}（日本時間）。別の一時フォルダに戻して照合し、一時コピーは削除しました。現在のデータは置き換えていません。</p>
-    <p className={`${styles.hint} mt-2`}>実際のログイン操作や、Mac全体・システム本体の復旧を確認した結果ではありません。</p>
+    <p className={`${styles.hint} mt-2`}>実際のログイン操作や、端末・サーバー全体とシステム本体の復旧を確認した結果ではありません。</p>
   </section>;
 }
 export default function AutomaticBackups({ refreshKey = 0 }: { refreshKey?: number }) {
@@ -52,14 +52,14 @@ export default function AutomaticBackups({ refreshKey = 0 }: { refreshKey?: numb
     {data && !data.supported && <p className={styles.notice}>{data.reason}</p>}
     {data?.supported && <>
       <dl className={styles.overview}>
-        <div><dt>自動保存の動作</dt><dd>{data.worker === 'running' ? '起動中' : '停止・要確認'}</dd></div>
+        <div><dt>自動保存の動作</dt><dd>{data.worker === 'running' ? data.storage === 'server' ? 'サーバーで稼働中' : '起動中' : '停止・要確認'}</dd></div>
         <div><dt>最後に保存した日時</dt><dd>{latest ? time(latest.created_at) + '（日本時間）' : 'まだ保存されていません'}</dd></div>
         <div><dt>保存期間</dt><dd>30日間</dd></div>
       </dl>
-      {(data.worker !== 'running' || old || !latest) && <p className={styles.notice}>自動保存が停止中、または新しい保存を確認できていません。いつもの起動スクリプトで起動し、一覧を更新してください。「今すぐ保存」も使えます。</p>}
+      {(data.worker !== 'running' || old || !latest) && <p className={styles.notice}>{data.storage === 'server' ? 'サーバーの自動保存が停止中、または新しい保存を確認できていません。担当者が稼働状況を確認し、一覧を更新してください。「今すぐ保存」も使えます。' : '自動保存が停止中、または新しい保存を確認できていません。いつもの起動スクリプトで起動し、一覧を更新してください。「今すぐ保存」も使えます。'}</p>}
       {data.last_failure && <p className={styles.notice}>保存または復元確認に失敗した記録があります：{time(data.last_failure)}（日本時間）。空き容量と権限を確認し、保存・確認をやり直してください。</p>}
       {data.attention && <p className={styles.notice}>読み取れない自動保存フォルダがあります。該当ファイルは削除せず残しています。</p>}
-      <div className={styles.location}><h3 className="font-bold">本体フォルダとは別の保存先</h3><p className={styles.path}>{data.path}</p><p className={`${styles.hint} mt-2`}>このMac内です。Macの故障・紛失に備える外付けディスクやサーバーへの保存は、別途必要です。</p></div>
+      <div className={styles.location}><h3 className="font-bold">{data.storage === 'server' ? '保存先（サーバー内）' : '本体フォルダとは別の保存先'}</h3><p className={styles.path}>{data.path}</p><p className={`${styles.hint} mt-2`}>{data.storage === 'server' ? 'このサーバーの保存領域に保存しています。操作しているスタッフのPCには保存しません。別保存先へのコピーは、Dropboxの保存・復元照合の結果を確認してください。' : 'このMac内です。Macの故障・紛失に備える外付けディスクやサーバーへの保存は、別途必要です。'}</p></div>
       <p className={styles.hint}>日本時間で1日1回、その日の初回起動時に保存します。日付をまたいで起動中なら約5分以内、停止・スリープ中なら次の起動・復帰後に保存します。保存後の入力は次のコピーまで含まれません。</p>
       <button className={`${styles.button} ${styles.primary}`} disabled={!!busy} onClick={() => run('save')}>{busy === 'save' ? '保存・一時復元を確認中…' : '今すぐ保存'}</button>
       <p className={styles.hint}>新しい保存と復元確認の成功後、30日を過ぎたこの機能のコピーだけを整理します。手動アーカイブ・初回コピー・更新前コピーは対象に含みません。</p>
@@ -72,7 +72,7 @@ export default function AutomaticBackups({ refreshKey = 0 }: { refreshKey?: numb
         </article>)}
       </section>
       {data.limited && <p className={styles.hint}>新しい順に最新50件を表示しています。</p>}
-      <p className={styles.hint}>保存範囲：イベント・参加者・請求入金・受付・出席・下書き・発行済み領収書・ログイン情報などのDB全体と確認用設定。システム本体・起動用ライブラリ・Mac全体は含みません。実際のデータへの復元は、停止・退避・照合の手順を確認してから行います。</p>
+      <p className={styles.hint}>保存範囲：イベント・参加者・請求入金・受付・出席・下書き・発行済み領収書・ログイン情報などのDB全体と確認用設定。システム本体・起動用ライブラリ・端末やサーバー全体は含みません。実際のデータへの復元は、停止・退避・照合の手順を確認してから行います。</p>
     </>}
   </section>;
 }

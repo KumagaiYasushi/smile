@@ -104,14 +104,15 @@ export function inspectRestoredSnapshot(directory: string): RestoreCheck {
 }
 
 /** Only this marked local review instance. The browser never selects filesystem paths. */
-export function createAutomaticBackup(directory: string, options: { enabled: boolean; backupRoot?: string; now?: () => Date }) {
-  const active = resolve(directory), project = dirname(dirname(active));
+export function createAutomaticBackup(directory: string, options: { enabled: boolean; backupRoot?: string; projectRoot?: string; storage?: 'local' | 'server'; now?: () => Date }) {
+  const active = resolve(directory), project = resolve(options.projectRoot ?? dirname(dirname(active)));
   const source = hash(active), clock = options.now ?? (() => new Date());
   const base = resolve(options.backupRoot ?? join(homedir(), 'SmileBackups'));
   const root = join(base, 'automatic', source.slice(0, 32));
   function supported() {
     if (!options.enabled) fail('この環境の自動保存は未起動です。Macでは scripts/review-mac.sh で起動してください。');
     if (base === project || base.startsWith(project + sep) || project.startsWith(base + sep)) fail('自動保存先はシステム本体とは別の専用フォルダにしてください。');
+    if (base === active || base.startsWith(active + sep) || active.startsWith(base + sep)) fail('自動保存先と現在のデータは別の専用フォルダにしてください。');
     noLinks(active); noLinks(root); settings(active);
     if (!file(join(active, 'seminars.db'), 256 * 1024 * 1024).size) fail('保存するデータが見つかりません。');
     for (const name of ['seminars.db-wal', 'seminars.db-shm', 'seminars.db-journal']) if (existsSync(join(active, name))) file(join(active, name), 256 * 1024 * 1024);
@@ -187,7 +188,7 @@ export function createAutomaticBackup(directory: string, options: { enabled: boo
     return { items, attention };
   }
   function status(): AutomaticBackupStatus {
-    const result: AutomaticBackupStatus = { supported: false, reason: '', path: null, checked_at: clock().toISOString(), worker: 'stopped', retention_days: 30, items: [], limited: false, last_failure: null, attention: false };
+    const result: AutomaticBackupStatus = { supported: false, reason: '', path: null, checked_at: clock().toISOString(), storage: options.storage ?? 'local', worker: 'stopped', retention_days: 30, items: [], limited: false, last_failure: null, attention: false };
     if (!options.enabled) { result.reason = 'この環境の自動保存は未起動です。Macでは scripts/review-mac.sh で起動してください。'; return result; }
     supported(); const found = entries(); result.supported = true; result.path = root;
     result.items = found.items.slice(0, 50); result.limited = found.items.length > 50; result.attention = found.attention;

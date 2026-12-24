@@ -1,19 +1,17 @@
 # REVIEW DRAFT ONLY. Applying this Blueprint would create a PAID service.
-# Do not apply before off-site backup cost, memory tests, source revision,
-# authenticated data placement and migration/rollback steps are agreed and tested.
+# Review current dashboard pricing and this complete migration plan before creating it.
 # This file does not change the existing free smile-verification service.
 services:
   - type: web
     name: smile-persistent-review
     runtime: node
     repo: https://github.com/KumagaiYasushi/smile
-    # Publish a reviewed revision on this new branch before considering deployment.
     branch: codex/server-storage-preparation
     plan: starter
     autoDeploy: false
     buildCommand: npm ci --include=dev && npm run build
     startCommand: node scripts/start-persistent-review.mjs
-    healthCheckPath: /login
+    healthCheckPath: /healthz
     disk:
       name: smile-review-data
       mountPath: /var/data
@@ -27,6 +25,12 @@ services:
         value: /var/data
       - key: SMILE_PERSISTENT_DATA_DIR
         value: /var/data/smile/verification
+      # First deployment only. Creates no DB or account; enables provider SSH placement.
+      # Change to 0 and redeploy only after import and verification.
+      - key: SMILE_PERSISTENT_MAINTENANCE
+        value: "1"
 # No bootstrap account/password/key: the prepared data must be placed first.
-# Startup intentionally fails if data, key or mount is missing. No empty DB is seeded.
+# Normal startup fails if data, key or mount is missing. No empty DB is seeded.
+# Local backup and Dropbox connection files use /var/data/smile-backups (same disk).
+# Dropbox setup is performed in the service's authenticated shell, not from this file.
 # This draft retains verification mode and strips Google client credentials at startup.

@@ -5,7 +5,7 @@ import { createDropboxBackup } from '../lib/dropbox-backup.ts';
 if (process.env.SMILE_AUTOMATIC_BACKUP !== '1' || process.env.SMILE_VERIFICATION_MODE !== '1' || process.env.SMILE_VERIFICATION_EPHEMERAL === '1' || !process.env.SMILE_DATA_DIR) {
   console.error('自動保存は、保存済みのMac確認用システムから起動してください。'); process.exitCode = 1;
 } else {
-  const manager = createAutomaticBackup(resolve(process.env.SMILE_DATA_DIR), { enabled: true, backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT });
+  const manager = createAutomaticBackup(resolve(process.env.SMILE_DATA_DIR), { enabled: true, backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT, projectRoot: process.env.SMILE_BACKUP_PROJECT_DIR });
   const transfer = new AbortController();
   const dropbox = createDropboxBackup(resolve(process.env.SMILE_DATA_DIR), { manager, backupRoot: process.env.SMILE_REVIEW_BACKUP_ROOT,
     fetcher: (input, options) => fetch(input, { ...options, signal: options?.signal ? AbortSignal.any([transfer.signal, options.signal]) : transfer.signal }),

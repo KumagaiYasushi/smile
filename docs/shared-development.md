@@ -52,3 +52,7 @@ Mac確認済みの各更新ZIPと、後続更新を重ねた最終ソースを�
 現在の起動設定・専用ログイン情報・画面確認結果は `/workspace/.smile-cloud-preview/` に権限を制限して保存。起動は `node /workspace/.smile-cloud-preview/start.mjs`。環境内で3000番を他のサービスが使っていないことを確認してから実行する。個別のURLやログイン情報をGitHubへ含めない。GitHubへの反映結果は会話の完了報告で確認する。
 
 確認済みソースは [GitHubの開発ブランチ](https://github.com/KumagaiYasushi/smile/tree/codex/shared-mac-development) に保存済み。初回送信は自動承認レビューで停止したが、利用者がこの宛先への保存を承認した後、`git push --set-upstream origin codex/shared-mac-development` が成功した。ソース239ファイルの基準コミットは `d87d9fa`。既存のRender連携ブランチは変更していない。専用データ・ログイン情報・Dropbox接続情報は送信対象に含めていない。
+
+## サーバー移行の準備を続ける場合
+
+利用者が本番サーバー保存を次の項目に選んだ。移行用ソースは `codex/server-storage-preparation`、この環境の専用作業フォルダは `/workspace/smile-server-storage`。稼働中の共通確認画面の `.next` と分けてビルド・検証した。[移行手順](server-migration.md) を読み、実Renderの作成・現行料金・SSHとディスク・再デプロイ・Dropbox接続の確認へ進む。Cloudの架空データをMacの移行元として使わない。
