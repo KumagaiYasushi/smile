@@ -3,8 +3,6 @@ import { createSeminar, createParticipant } from './db.ts';
 import { createVenueStore } from './venues.ts';
 import { createStaffAttendanceStore } from './staff-attendance.ts';
 import { createLunchStore } from './lunch.ts';
-import { createTaskStore } from './tasks.ts';
-import { createTemplateStore } from './task-templates.ts';
 import { emptySocialGathering } from '../types/social-gathering.ts';
 import type { EventType, DeliveryMethod } from '../types/seminar.ts';
 
@@ -12,8 +10,6 @@ export function seedVerification(db: Database.Database, actorId: number): number
   if (process.env.SMILE_VERIFICATION_MODE !== '1') throw new Error('検証専用環境でのみ初期化できます');
   db.exec('CREATE TABLE IF NOT EXISTS verification_samples(version INTEGER PRIMARY KEY,event_ids_json TEXT NOT NULL)');
   const venues = createVenueStore(db), staff = createStaffAttendanceStore(db), lunch = createLunchStore(db);
-  const tasks = createTaskStore(db);
-  createTemplateStore(db); // Keep the historical schema without generating tasks.
   return db.transaction(() => {
     const existing = db.prepare('SELECT event_ids_json FROM verification_samples WHERE version=1').get() as { event_ids_json: string } | undefined;
     if (existing) return JSON.parse(existing.event_ids_json) as number[];
@@ -43,7 +39,6 @@ export function seedVerification(db: Database.Database, actorId: number): number
         target, date: example.dates[0], schedule: example.dates, quantity: 1, unit_price: 1200, additional_cost: 0,
         shop_name: '【架空】検証用弁当店', menu: 'サンプル弁当', status: 'PLANNED',
       }, actorId);
-      tasks.createTask(event.id, { title: '【検証】会場・昼食の確認', due_date: example.dates[0], assignee_id: actorId, important: true }, actorId);
       createParticipant({ receipt_name:'', seminar_id: event.id, name: '【架空】参加者A', role: 'dentist', email: 'participant@example.invalid', phone: '',
         payment_status: 'unpaid', payment_method: 'bank_transfer', paid_amount: null, attended: false, receipt_number: 'TEST-001', notes: '画面確認用の架空データ' });
     }

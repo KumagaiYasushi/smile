@@ -20,7 +20,7 @@ function fixture() {
   const generated = templates.apply(1, plan.base_date, plan.preview_token, 1);
   const tasks = createTaskStore(db);
   const manual = tasks.createTask(1, { title: 'manual', due_date: '2027-01-05', assignee_id: 1, collaborator_ids: [1] }, 1);
-  const store = createRescheduleStore(db);
+  const store = createRescheduleStore(db,{legacyTasks:true});
   const update = (dates) => db.prepare('UPDATE seminars SET dates=? WHERE id=1').run(JSON.stringify(dates));
   const request = (preview, decisions) => ({ dates: preview.new_dates, base_date: preview.base_date, preview_token: preview.preview_token, decisions });
   return { db, templates, tasks, store, generated, manual, update, request };
@@ -176,4 +176,18 @@ test('date and decision validation rejects malformed input, duplicates and hidde
     [{ task_id: 1, action: 'keep' }, { task_id: 1, action: 'keep' }]]) {
     assert.throws(() => parseScheduleInput({ ...base, decisions }, true), { status: 400 });
   }
+});
+
+test('active date changes leave archived deadlines, templates and task audit records unchanged',()=>{
+  const {db,update}=fixture();
+  try{
+    const tables=['event_tasks','task_history','task_template_applications'];
+    const existing=tables.filter(name=>db.prepare("SELECT name FROM sqlite_master WHERE name=?").get(name));
+    const snapshot=()=>Object.fromEntries(existing.map(name=>[name,db.prepare('SELECT * FROM '+name+' ORDER BY rowid').all()]));
+    const before=snapshot(),active=createRescheduleStore(db),preview=active.preview(1,{dates:['2027-03-01'],base_date:null});
+    assert.deepEqual(preview.items,[]);
+    const result=active.apply(1,{dates:preview.new_dates,base_date:preview.base_date,preview_token:preview.preview_token,decisions:[]},1,update);
+    assert.deepEqual(result.history.updated_task_ids,[]);assert.deepEqual(snapshot(),before);
+    assert.equal(db.prepare('SELECT dates FROM seminars WHERE id=1').get().dates,'["2027-03-01"]');
+  }finally{db.close();}
 });

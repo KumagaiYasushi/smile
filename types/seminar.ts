@@ -49,6 +49,7 @@ export type Seminar = {
   external_payment:ExternalPayment;
   social_gathering: SocialGathering;
   name: string;
+  capacity: number | null;
   dates: string[];
   content: string;
   lecturer_name: string;
@@ -72,7 +73,7 @@ export type Seminar = {
   updated_at: string;
 };
 
-export type SeminarInput = Omit<Seminar, 'id' | 'created_at' | 'updated_at' | 'audience_roles' | 'external_payment'> & {audience_roles?:AudienceRole[]|null;external_payment?:ExternalPayment};
+export type SeminarInput = Omit<Seminar, 'id' | 'created_at' | 'updated_at' | 'audience_roles' | 'external_payment' | 'capacity'> & {audience_roles?:AudienceRole[]|null;external_payment?:ExternalPayment;capacity?:number|null};
 export type SeminarSubmission = Omit<SeminarInput,'delivery_method'> & { delivery_method?:DeliveryMethod|null; registration?:EventRegistration };
 
 export const CHECKLIST_ITEMS: { key: keyof Pick<Seminar, 'lecturer_invitation_sent' | 'photo_received' | 'abstract_300_requested' | 'abstract_800_requested' | 'receipt_issued'>; label: string }[] = [

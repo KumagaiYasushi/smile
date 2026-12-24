@@ -48,6 +48,28 @@ try {
   await page.screenshot({ path: join(output, 'mobile.png'), fullPage: true });
   for (const name of ['【検証】ベーシックコース', '【検証】講演会', '【検証】セミナー']) {
     const card = samples.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
+    await card.getByRole('link', { name: '参加者・領収書', exact: true }).click();
+    await expect(page).toHaveURL(/\/seminars\/\d+\/participants$/);
+    const eventId = Number(new URL(page.url()).pathname.split('/')[2]);
+    const before = await (await page.request.get(`${base}/api/seminars/${eventId}`)).json();
+    const people = await (await page.request.get(`${base}/api/seminars/${eventId}/participants`)).json();
+    assert.equal(people.length, 1, 'one seeded synthetic participant');
+    const records = await (await page.request.get(`${base}/api/seminars/${eventId}/participants/${people[0].id}/payment-history`)).json();
+    const summary = page.getByRole('region', { name: '定員・申込人数', exact: true });
+    await summary.getByRole('button', { name: '定員を編集', exact: true }).click();
+    const capacityEditor = summary.getByRole('form', { name: '定員だけを編集', exact: true });
+    await capacityEditor.getByLabel('イベント定員（人）', { exact: true }).fill('3');
+    await capacityEditor.getByRole('button', { name: '定員を保存', exact: true }).click();
+    await expect(capacityEditor).toBeHidden();
+    await expect(summary.getByText('定員', { exact: true }).locator('..')).toContainText('3名');
+    await page.reload();
+    await expect(summary.getByText('定員', { exact: true }).locator('..')).toContainText('3名');
+    const after = await (await page.request.get(`${base}/api/seminars/${eventId}`)).json();
+    for (const key of Object.keys(before).filter(key => !['capacity', 'updated_at'].includes(key))) assert.deepEqual(after[key], before[key]);
+    assert.deepEqual(await (await page.request.get(`${base}/api/seminars/${eventId}/participants`)).json(), people);
+    assert.deepEqual(await (await page.request.get(`${base}/api/seminars/${eventId}/participants/${people[0].id}/payment-history`)).json(), records);
+    if(await page.getByRole('button',{name:'システムメニューを開く',exact:true}).isVisible())await page.getByRole('button',{name:'システムメニューを開く',exact:true}).click();
+    await page.getByRole('link', { name: '検証ページ', exact: true }).click();
     await card.getByRole('link', { name: '昼食の手配', exact: true }).click();
     await expect(page.getByRole('heading', { name: '昼食の手配', exact: true })).toBeVisible();
     const external = page.getByRole('article').filter({ has: page.getByRole('heading', { name: '外部講師の昼食', exact: true }) });
@@ -66,7 +88,7 @@ try {
   await expect(page.getByRole('heading', { name: 'ログイン', exact: true })).toBeVisible();
   await page.goto(`${base}/verification`);
   await expect(page.getByRole('heading', { name: 'ログイン', exact: true })).toBeVisible();
-  console.log('PASS: isolated setup/start, protected verification page, three seeded events, desktop/mobile layout, external lecturer editing and logout');
+  console.log('PASS: isolated setup/start, protected verification page, three seeded events, capacity-only editing with legacy speakers and retained records, desktop/mobile layout, external lecturer editing and logout');
 } catch (error) {
   // Never emit the password, server logs, cookies or MFA key.
   const message = (error instanceof Error ? error.message : '検証ページの操作確認に失敗しました').replaceAll(password, '[redacted]');

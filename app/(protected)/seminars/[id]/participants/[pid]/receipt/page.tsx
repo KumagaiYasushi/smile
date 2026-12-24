@@ -1,7 +1,11 @@
 'use client';
 
-import { useEffect, useState, use } from 'react';
+import { useEffect, useState, useRef, use } from 'react';
 import type { IssuedReceipt } from '@/lib/receipts';
+import type { ReceiptDocument,ReceiptNameHistory } from '@/types/receipt-addressee';
+import { receiptPdfFilename } from '@/types/receipt-addressee';
+import { historyDate } from '@/types/participant-payment-history';
+import ReceiptFileActions from '@/components/ReceiptFileActions';
 import { ROLE_LABELS } from '@/types/participant';
 import { apiJson } from '@/lib/client-api';
 
@@ -15,49 +19,94 @@ function formatJpDate(dateStr?: string) {
 
 export default function ReceiptPage({ params }: Props) {
   const { id, pid } = use(params);
-  const [receipt, setReceipt] = useState<IssuedReceipt | null>(null);
+  const [original, setOriginal] = useState<IssuedReceipt | null>(null);
+  const [nameHistory,setNameHistory]=useState<ReceiptNameHistory|null>(null);
+  const [selectedRevision,setSelectedRevision]=useState(0);
+  const [editing,setEditing]=useState(false),[draftName,setDraftName]=useState(''),[saving,setSaving]=useState(false),[editError,setEditError]=useState(''),[notice,setNotice]=useState(''),[historyError,setHistoryError]=useState(''),[moreBusy,setMoreBusy]=useState(false);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const endpoint=`/api/seminars/${id}/participants/${pid}/receipt`;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
-    apiJson(`/api/seminars/${id}/participants/${pid}/receipt`, { signal: controller.signal }).then((saved) => {
+    const timeout=setTimeout(()=>{
+      if(controller.signal.aborted)return;
+      setError('領収書の読み込みに時間がかかっています。接続を確認して「再読み込み」を押してください。');
+      setLoading(false);controller.abort();
+    },20000);
+    Promise.all([apiJson(`/api/seminars/${id}/participants/${pid}/receipt`, { signal: controller.signal }),apiJson(`/api/seminars/${id}/participants/${pid}/receipt/addressee`,{signal:controller.signal})]).then(([saved,history]) => {
       if (controller.signal.aborted) return;
-      setReceipt(saved);
+      setOriginal(saved);setNameHistory(history);setSelectedRevision(history.current_revision);
       setLoading(false);
-    }).catch((error) => { if (!controller.signal.aborted) { setError(error.message); setLoading(false); } });
-    return () => controller.abort();
+    }).catch((error) => { if (!controller.signal.aborted) { setError(error.message); setLoading(false); } }).finally(()=>clearTimeout(timeout));
+    return () => {clearTimeout(timeout);controller.abort();};
   }, [id, pid]);
+  useEffect(()=>{if(editing&&!dialog.current?.open)dialog.current?.showModal();},[editing]);
+  async function saveName(event:React.FormEvent) {
+    event.preventDefault();if(!nameHistory)return;setSaving(true);setEditError('');
+    try{
+      const result=await apiJson(`${endpoint}/addressee`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:draftName,expected_revision:nameHistory.current_revision})});
+      setNameHistory(result.history);setSelectedRevision(result.revision);setEditing(false);
+      setNotice(result.changed?'宛名の訂正版を保存しました。原本・金額・入金情報は保持しています。':'宛名は変更されていません。');
+    }catch(error){setEditError(error instanceof Error?error.message:'宛名を保存できませんでした。');}
+    finally{setSaving(false);}
+  }
+  async function moreHistory() {
+    if(!nameHistory?.next_before_revision)return;setMoreBusy(true);setHistoryError('');
+    try{const more=await apiJson(`${endpoint}/addressee?before=${nameHistory.next_before_revision}`);setNameHistory(current=>current?{...current,items:[...current.items,...more.items],next_before_revision:more.next_before_revision}:more);}
+    catch(error){setHistoryError(error instanceof Error?error.message:'履歴を取得できませんでした。');}
+    finally{setMoreBusy(false);}
+  }
 
   if (loading) return <div className="flex items-center justify-center h-screen text-slate-400">読み込み中...</div>;
-  if (error) return <div role="alert" className="space-y-3 rounded-xl bg-red-50 p-5 text-red-700"><p>{error}</p><button onClick={() => window.location.reload()} className="underline">再読み込み</button></div>;
-  if (!receipt) return <div className="text-center py-16 text-slate-500">データが見つかりません</div>;
+  if (error) return <div role="alert" className="space-y-3 rounded-xl bg-red-50 p-5 text-red-700"><p>{error}</p><div className="flex flex-wrap gap-4"><button onClick={() => window.location.reload()} className="underline">再読み込み</button><a href={`/seminars/${id}/participants`} className="underline">参加者名簿に戻る</a></div></div>;
+  if (!original||!nameHistory) return <div className="text-center py-16 text-slate-500">データが見つかりません</div>;
+
+  const correction=nameHistory.items.find(item=>item.revision===selectedRevision);
+  const receipt:ReceiptDocument=correction?{...original,participant_name:correction.after_name,addressee_correction:{revision:correction.revision,changed_at:correction.changed_at}}:original;
+  const pdfUrl=`${endpoint}/pdf?revision=${selectedRevision}`;
 
   const fee = receipt.amount;
   const receiptNo = receipt.receipt_number;
 
   return (
     <>
-      {/* 印刷ボタン（非印刷時のみ表示）*/}
-      <div className="print:hidden bg-slate-100 p-4 flex flex-wrap items-center gap-4 border-b border-slate-200">
-        <p className="text-sm text-slate-600">発行済みの領収書です。発行時の情報で再表示します。</p>
-        <button
-          onClick={() => window.print()}
-          className="bg-sky-700 text-white px-6 py-2 rounded-lg text-sm font-bold hover:bg-sky-600 transition-colors"
-        >
-          印刷 / PDF保存
-        </button>
-        <button
-          onClick={() => window.close()}
-          className="border border-slate-300 text-slate-600 px-4 py-2 rounded-lg text-sm hover:bg-slate-50 transition-colors"
-        >
-          閉じる
-        </button>
+      <div className="print:hidden space-y-4 border-b border-slate-200 bg-slate-100 p-4">
+        <p className="text-sm font-semibold text-slate-700">{selectedRevision===0?'原本を表示しています。':`宛名訂正 第${selectedRevision}版を表示しています。`} 金額・発行日・領収書番号は原本のままです。</p>
+        <ReceiptFileActions key={`${id}-${pid}-${selectedRevision}`} pdfUrl={pdfUrl} filename={receiptPdfFilename(receiptNo,selectedRevision)}/>
+        <div className="flex flex-wrap gap-3 text-sm">
+          <a href={`/seminars/${id}/participants`} className="py-2 text-sky-800 underline">参加者名簿に戻る</a>
+          <button type="button" onClick={()=>{setDraftName(nameHistory.current_name);setEditError('');setEditing(true);}} className="rounded-lg border border-slate-400 bg-white px-4 py-2 font-bold text-slate-800">宛名を編集</button>
+          {selectedRevision!==0&&<button type="button" onClick={()=>setSelectedRevision(0)} className="py-2 text-sky-800 underline">原本を見る</button>}
+          {selectedRevision!==nameHistory.current_revision&&<button type="button" onClick={()=>setSelectedRevision(nameHistory.current_revision)} className="py-2 text-sky-800 underline">最新の訂正版を見る</button>}
+          <a href={`/seminars/${id}/participants/${pid}/receipt-mail`} className="py-2 font-bold text-sky-800 underline">領収書メールを確認</a>
+          <button type="button" onClick={()=>window.close()} className="py-2 text-slate-600 underline">閉じる</button>
+        </div>
+        {notice&&<p role="status" className="text-sm text-sky-800">{notice}</p>}
+        <details className="rounded-lg border border-slate-300 bg-white p-3"><summary className="cursor-pointer text-sm font-bold">宛名の訂正履歴（{nameHistory.current_revision}件）</summary>
+          <p className="mt-2 text-xs text-slate-600">訂正は宛名だけです。原本・入金情報・過去に送ったPDFは変更しません。変更者は現在のアカウント情報です。</p>
+          {!nameHistory.items.length&&<p className="mt-2 text-sm">宛名の訂正はありません。</p>}
+          <ol aria-label="宛名の訂正履歴" className="mt-3 space-y-3">{nameHistory.items.map(item=><li key={item.revision} className="break-words rounded-lg bg-slate-50 p-3 text-sm"><p className="font-bold">宛名訂正 第{item.revision}版</p><p>{historyDate(item.changed_at)}（日本時間）</p><p className="break-all">変更者：{item.actor.email??`アカウント #${item.actor.id}（現在の情報なし）`}</p><p>変更前：{item.before_name}</p><p>変更後：{item.after_name}</p><button type="button" onClick={()=>setSelectedRevision(item.revision)} className="mt-1 py-1 text-sky-800 underline">この版を見る</button></li>)}</ol>
+          {nameHistory.next_before_revision!==null&&<button type="button" disabled={moreBusy} onClick={moreHistory} className="mt-3 py-2 text-sm text-sky-800 underline">さらに古い訂正履歴を見る</button>}
+          {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
+        </details>
       </div>
+
+      {editing&&<dialog ref={dialog} aria-labelledby="receipt-name-title" onClose={()=>setEditing(false)} onCancel={event=>{if(saving)event.preventDefault();}} className="print:hidden m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-lg overflow-y-auto rounded-xl p-5 backdrop:bg-black/40">
+        <h2 id="receipt-name-title" className="text-xl font-bold">領収書の宛名を編集</h2>
+        <p className="my-3 text-sm text-slate-600">最新の宛名を訂正します。原本を残し、宛名だけを変えた訂正版を保存します。金額・入金情報は変更しません。</p>
+        <p className="break-words text-sm">現在の宛名：{nameHistory.current_name}</p>
+        <form onSubmit={saveName} className="mt-4 space-y-4">
+          <label className="block text-sm font-medium">新しい宛名<input aria-label="新しい宛名" required maxLength={200} value={draftName} onChange={event=>setDraftName(event.target.value)} disabled={saving} className="mt-1 block w-full rounded-lg border border-slate-400 p-2"/></label>
+          {editError&&<p role="alert" className="text-sm text-red-700">{editError}</p>}
+          <div className="flex flex-wrap gap-3"><button disabled={saving} className="rounded-lg bg-sky-800 px-4 py-2 text-sm font-bold text-white">{saving?'保存中…':'宛名を訂正して保存'}</button><button type="button" disabled={saving} onClick={()=>setEditing(false)} className="rounded-lg border px-4 py-2 text-sm">変更せず閉じる</button></div>
+        </form>
+      </dialog>}
 
       {/* 領収書本体 */}
       <div className="min-h-screen bg-white flex items-start justify-center pt-8 print:min-h-0 print:pt-0 print:block">
-        <div className="receipt-document w-full max-w-[210mm] min-h-[148mm] bg-white p-5 sm:p-12 print:max-w-none print:min-h-0 print:p-6" style={{ fontFamily: "'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', sans-serif" }}>
+        <div className="receipt-document min-w-0 w-full max-w-[210mm] min-h-[148mm] break-words bg-white p-5 sm:p-12 print:max-w-none print:min-h-0 print:p-6" style={{ fontFamily: "'Hiragino Kaku Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', sans-serif" }}>
 
           {/* タイトル */}
           <div className="text-center mb-8">
@@ -72,13 +121,14 @@ export default function ReceiptPage({ params }: Props) {
             <div className="text-right text-sm text-slate-600 space-y-1">
               <div>発行日：{formatJpDate(receipt.issue_date)}</div>
               {receiptNo !== '—' && <div>No.{receiptNo}</div>}
+              {correction&&<div className="font-bold">宛名訂正 第{correction.revision}版<br/>訂正日：{historyDate(correction.changed_at)}（日本時間）</div>}
             </div>
           </div>
 
           {/* 宛名 */}
           <div className="mb-8">
             <div className="flex items-end gap-2 border-b-2 border-slate-900 pb-2">
-              <span className="text-2xl font-bold text-slate-900">{receipt.participant_name}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere] text-2xl font-bold text-slate-900">{receipt.participant_name}</span>
               {!/(様|御中)$/.test(receipt.participant_name)&&<span className="text-lg text-slate-700">様</span>}
             </div>
             <div className="text-sm text-slate-500 mt-1">{ROLE_LABELS[receipt.participant_role]}</div>

@@ -4,6 +4,7 @@ import {eventSpeakers,SPEAKER_ROLES} from '@/types/speaker';
 import { useEffect, useState, use } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import styles from './overview.module.css';
 import { Seminar, CHECKLIST_ITEMS, EVENT_TYPE_LABELS, deliveryMethodLabel } from '@/types/seminar';
 import { eventDeliveryLabel,eventMethodForDate } from '@/types/event-options';
 import { eventAttendanceText,eventFeeText } from '@/lib/event-presentation';
@@ -106,42 +107,42 @@ function SeminarDetailContent({ params }: Props) {
   const checklistDone = CHECKLIST_ITEMS.filter((item) => seminar[item.key]).length;
   const checklistTotal = CHECKLIST_ITEMS.length;
 
+  const jumpTo=(target:string)=>{const section=document.getElementById(target);section?.focus({preventScroll:true});section?.scrollIntoView({block:'start'});};
   return (
-    <div className="space-y-6">
+    <div className={`${styles.page} space-y-6`}>
       {/* ヘッダー */}
-      <div className="flex items-start justify-between gap-4">
+      <div className={styles.header}>
         <div>
           <div className="text-sm text-slate-500 mb-1">
             <Link href="/" className="hover:text-sky-600">← 一覧に戻る</Link>
           </div>
           <h1 className="text-2xl font-bold text-slate-800">{seminar.name}</h1>
         </div>
-        <div className="flex gap-2 flex-shrink-0">
+        <div className={styles.headerActions}>
+          <Link href={`/seminars/${id}/participants`} className={styles.primaryButton}>参加者名簿を開く</Link>
           <Link
             href={`/seminars/${id}/edit`}
-            className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-sm font-medium hover:bg-slate-50 transition-colors"
+            className="ui-button ui-button-secondary"
           >
             編集
           </Link>
-          <button
-            onClick={handleDelete}
-            disabled={deleting}
-            className="px-4 py-2 rounded-lg border border-red-200 text-red-500 text-sm font-medium hover:bg-red-50 transition-colors disabled:opacity-50"
-          >
-            削除
-          </button>
+
         </div>
       </div>
 
+      <nav aria-label="概要の項目へ移動" className={styles.jumps}>
+        <button type="button" onClick={()=>jumpTo('overview-basics')}>基本情報</button><button type="button" onClick={()=>jumpTo('overview-fees')}>参加費・会場</button><button type="button" onClick={()=>jumpTo('overview-sns')}>SNS案内文</button><button type="button" onClick={()=>jumpTo('overview-checklist')}>進行チェック</button>
+      </nav>
       <EventWeatherPanel event={seminar}/>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className={styles.columns}>
         {/* 左カラム：基本情報 */}
-        <div className="lg:col-span-2 space-y-6">
+        <div className={styles.infoColumn}>
           {/* 基本情報カード */}
-          <Card title="基本情報">
+          <Card title="基本情報" id="overview-basics">
             <dl className="space-y-3">
               <Row label="イベント種別">{EVENT_TYPE_LABELS[seminar.event_type]}</Row>
+              <Row label="イベント定員">{seminar.capacity === null ? '未設定' : `${seminar.capacity.toLocaleString('ja-JP')}名`}<Link href={`/seminars/${id}/participants`} className="ml-3 text-sm text-sky-700 underline">申込人数・残席を確認</Link></Row>
               <Row label="開催方法">{eventDeliveryLabel(seminar)}</Row>
               <Row label="開催回数">{seminar.occurrence_type ? OCCURRENCE_LABELS[seminar.occurrence_type] : '未設定'}</Row>
               <Row label="日程">
@@ -167,7 +168,7 @@ function SeminarDetailContent({ params }: Props) {
           </Card>
 
           {/* 参加費カード */}
-          <Card title={seminar.occurrence_type==='MULTIPLE'?'参加費・対象（複数回合計）':'参加費・対象'}>
+          <Card title={seminar.occurrence_type==='MULTIPLE'?'参加費・対象（複数回合計）':'参加費・対象'} id="overview-fees">
             <dl className="space-y-3">
               <Row label="歯科衛生士">{formatCurrency(seminar.fee_dental_hygienist)}</Row>
               <Row label="歯科医師">{formatCurrency(seminar.fee_dentist)}</Row>
@@ -178,7 +179,7 @@ function SeminarDetailContent({ params }: Props) {
           </Card>
 
           {/* 会場カード */}
-          <Card title="会場">
+          <Card title="会場" id="overview-venue">
             {seminar.delivery_method === 'ONLINE' && <p className="text-sm text-slate-500 mb-3">内部記録です。オンライン開催の案内文には掲載しません。</p>}
             <dl className="space-y-3">
               <Row label="会場">{seminar.venue || <span className="text-slate-400">未設定</span>}</Row>
@@ -196,7 +197,8 @@ function SeminarDetailContent({ params }: Props) {
           </Card>
 
           {/* SNS案内文カード */}
-          <Card title="SNS 案内文">
+          <Card title="SNS 案内文" id="overview-sns">
+            <p className={styles.help}>案内文を作成・保存・コピーする場所です。SNSへの投稿は行いません。</p>
             <div className="space-y-3">
               {editingSns ? (
                 <>
@@ -206,7 +208,7 @@ function SeminarDetailContent({ params }: Props) {
                     rows={10}
                     className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm font-mono text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400 resize-y"
                   />
-                  <div className="flex gap-2">
+                  <div className={styles.buttonRow}>
                     <button
                       onClick={saveSns}
                       className="px-4 py-2 bg-sky-700 text-white rounded-lg text-sm font-bold hover:bg-sky-600 transition-colors"
@@ -230,7 +232,7 @@ function SeminarDetailContent({ params }: Props) {
                   ) : (
                     <p className="text-sm text-slate-400">まだ案内文がありません</p>
                   )}
-                  <div className="flex gap-2 flex-wrap">
+                  <div className={styles.buttonRow}>
                     <button
                       onClick={generateSns}
                       className="px-4 py-2 bg-sky-700 text-white rounded-lg text-sm font-bold hover:bg-sky-600 transition-colors"
@@ -260,7 +262,7 @@ function SeminarDetailContent({ params }: Props) {
           </Card>
 
           {seminar.notes && (
-            <Card title="メモ">
+            <Card title="メモ" id="overview-notes">
               <p className="text-sm text-slate-700 whitespace-pre-wrap">{seminar.notes}</p>
             </Card>
           )}
@@ -268,7 +270,8 @@ function SeminarDetailContent({ params }: Props) {
 
         {/* 右カラム：チェックリスト */}
         <div>
-          <Card title="進行チェックリスト">
+          <Card title="進行チェックリスト" id="overview-checklist">
+            <p className={styles.help}>準備状況の手動記録です。チェック操作によるメール送信はありません。</p>
             <div className="mb-4">
               <div className="flex justify-between text-sm text-slate-500 mb-2">
                 <span>完了</span>
@@ -285,12 +288,13 @@ function SeminarDetailContent({ params }: Props) {
               )}
             </div>
 
-            <ul className="space-y-2">
+            <ul className={styles.checklist}>
               {CHECKLIST_ITEMS.map((item) => {
                 const checked = Boolean(seminar[item.key]);
                 return (
                   <li key={item.key}>
                     <button
+                      aria-pressed={checked}
                       onClick={() => toggleChecklist(item.key)}
                       className={`w-full flex items-center gap-3 p-3 rounded-lg border transition-all text-left ${
                         checked
@@ -319,13 +323,20 @@ function SeminarDetailContent({ params }: Props) {
           </div>
         </div>
       </div>
+      <section aria-label="イベントの削除" className={styles.deleteArea}><div><h2>イベントの削除</h2><p>イベントと関連する記録を削除する操作です。</p></div>          <button
+            onClick={handleDelete}
+            disabled={deleting}
+            className={styles.deleteButton}
+          >
+            削除
+          </button></section>
     </div>
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function Card({ title, children, id }: { title: string; children: React.ReactNode; id?:string }) {
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-5">
+    <div id={id} tabIndex={-1} className={styles.card}>
       <h2 className="font-bold text-slate-700 text-base mb-4 pb-2 border-b border-slate-100">{title}</h2>
       {children}
     </div>
@@ -334,9 +345,9 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex gap-3">
-      <dt className="text-sm text-slate-500 w-24 flex-shrink-0 pt-0.5">{label}</dt>
-      <dd className="text-sm flex-1">{children}</dd>
+    <div className={styles.row}>
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </div>
   );
 }

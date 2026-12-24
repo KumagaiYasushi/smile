@@ -44,3 +44,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local restart distribution identity (not shared credentials)
+review-install.json
+
+# Private backup payloads and local updater copies
+*.smilebackup
+/.review-backups/
+/.review-source-backups/
+/.smile-startup-cache-backups/

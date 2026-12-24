@@ -1,3 +1,4 @@
+import {onlyParticipantKanaChanged} from '../types/participant-kana.ts';
 import {installCalendarQueue} from './calendar-queue.ts';
 import {createParticipantMailStore} from './participant-mail.ts';
 import {resolveSpeakers} from './speakers.ts';
@@ -20,6 +21,8 @@ import { parseSessionMethods,parseRepeatFees,emptyRepeatFees } from '../types/ev
 import {initExternalLecturers,resolveExternalSelection} from './external-lecturers.ts';
 import {emptyExternal} from '../types/external-lecturer.ts';
 import { initReceiptSchema } from './receipts.ts';
+import { parseEventCapacity } from '../types/event-capacity.ts';
+import { initParticipantReceptionSchema, createPendingReception } from './participant-reception.ts';
 
 export type { Seminar, SeminarInput } from '@/types/seminar';
 
@@ -101,6 +104,8 @@ function initSchema(db: Database.Database) {
   // Recheck inside the write transaction so concurrent first requests migrate once.
   db.transaction(() => {
     const columns = db.prepare('PRAGMA table_info(seminars)').all() as { name: string }[];
+    // No backfill: event capacity is independent of venue capacity and existing registrations.
+    if (!columns.some(column => column.name === 'capacity')) db.exec("ALTER TABLE seminars ADD COLUMN capacity INTEGER CHECK(capacity IS NULL OR (typeof(capacity)='integer' AND capacity>=0 AND capacity<=9007199254740991))");
     if (!columns.some(column => column.name === 'speakers')) db.exec("ALTER TABLE seminars ADD COLUMN speakers TEXT CHECK(speakers IS NULL OR json_valid(speakers))");
     if (!columns.some((column) => column.name === 'event_type')) {
       db.exec(`ALTER TABLE seminars ADD COLUMN event_type TEXT NOT NULL
@@ -130,13 +135,17 @@ function initSchema(db: Database.Database) {
   }).immediate();
   db.transaction(() => {
     const columns = db.prepare('PRAGMA table_info(participants)').all() as { name: string }[];
+    if (!columns.some(column => column.name === 'name_kana')) db.exec("ALTER TABLE participants ADD COLUMN name_kana TEXT NOT NULL DEFAULT '' CHECK(length(name_kana)<=200)");
     if (!columns.some(column => column.name === 'receipt_name')) db.exec("ALTER TABLE participants ADD COLUMN receipt_name TEXT NOT NULL DEFAULT ''");
     if (!columns.some(column => column.name === 'payment_method')) db.exec("ALTER TABLE participants ADD COLUMN payment_method TEXT CHECK(payment_method IN ('bank_transfer','cash','other'))");
     if (!columns.some(column => column.name === 'paid_amount')) db.exec('ALTER TABLE participants ADD COLUMN paid_amount INTEGER CHECK(paid_amount>=0)');
+    // Existing rows intentionally remain NULL; do not infer an invoice from fees or receipts.
+    if (!columns.some(column => column.name === 'amount_due')) db.exec("ALTER TABLE participants ADD COLUMN amount_due INTEGER CHECK(amount_due IS NULL OR (typeof(amount_due)='integer' AND amount_due>=0))");
     if (!columns.some(column => column.name === 'payment_confirmed_at')) db.exec('ALTER TABLE participants ADD COLUMN payment_confirmed_at TEXT');
     if (!columns.some(column => column.name === 'payment_confirmed_by')) db.exec('ALTER TABLE participants ADD COLUMN payment_confirmed_by INTEGER');
   }).immediate();
   initReceiptSchema(db);
+  initParticipantReceptionSchema(db);
   allowOtherEvents(db);
 }
 
@@ -201,6 +210,7 @@ export function createSeminar(input: SeminarInput, actorId?:number): Seminar {
   const times = parseEventTimes(input.event_times === undefined ? {} : input.event_times, dates);
   validateLecturerRole(input.lecturer_role);
   validateFees(input);
+  const capacity = input.capacity === undefined ? null : parseEventCapacity(input.capacity);
   const methods=parseSessionMethods(input.session_delivery_methods===undefined?{}:input.session_delivery_methods,dates);
   const repeatFees=parseRepeatFees(input.repeat_fees===undefined?emptyRepeatFees():input.repeat_fees);
   const audience=input.audience_roles===undefined?(input.target_participants?.trim()?null:allAudienceRoles()):parseAudienceRoles(input.audience_roles);
@@ -209,13 +219,13 @@ export function createSeminar(input: SeminarInput, actorId?:number): Seminar {
   const external=speakers!==null?(guest?{status:'YES' as const,id:guest.id,name:guest.name,facility:guest.facility}:{...emptyExternal(),status:'NO' as const}):input.external_lecturer===undefined?emptyExternal():resolveExternalSelection(db,input.external_lecturer);
   const stmt = db.prepare(`
     INSERT INTO seminars (
-      speakers, event_type, delivery_method, social_gathering, name, dates, content, lecturer_name, assistant_members,
+      speakers, event_type, delivery_method, social_gathering, name, capacity, dates, content, lecturer_name, assistant_members,
       fee_dental_hygienist, fee_dentist, fee_other, target_participants, audience_roles,
       venue, venue_id, venue_fee, sns_announcement, occurrence_type, event_times, lecturer_role, session_delivery_methods, repeat_fees, external_lecturer, external_payment,
       lecturer_invitation_sent, photo_received, abstract_300_requested,
       abstract_800_requested, receipt_issued, notes
     ) VALUES (
-      @speakers, @event_type, @delivery_method, @social_gathering, @name, @dates, @content, @lecturer_name, @assistant_members,
+      @speakers, @event_type, @delivery_method, @social_gathering, @name, @capacity, @dates, @content, @lecturer_name, @assistant_members,
       @fee_dental_hygienist, @fee_dentist, @fee_other, @target_participants, @audience_roles,
       @venue, @venue_id, @venue_fee, @sns_announcement, @occurrence_type, @event_times, @lecturer_role, @session_delivery_methods, @repeat_fees, @external_lecturer, @external_payment,
       @lecturer_invitation_sent, @photo_received, @abstract_300_requested,
@@ -224,6 +234,7 @@ export function createSeminar(input: SeminarInput, actorId?:number): Seminar {
   `);
   const result = stmt.run({
     ...input,
+    capacity,
     speakers:speakers===null?null:JSON.stringify(speakers),
     audience_roles:audience===null?null:JSON.stringify(audience),
     target_participants:audience===null?input.target_participants:audienceText(audience),
@@ -259,6 +270,7 @@ export function updateSeminar(id: number, input: Partial<SeminarInput>, actorId?
   if (input.occurrence_type !== undefined || input.dates !== undefined) validateOccurrences(merged.occurrence_type, dates);
   validateLecturerRole(merged.lecturer_role);
   validateFees(merged);
+  const capacity = input.capacity === undefined ? current.capacity : parseEventCapacity(input.capacity);
   const methods=input.session_delivery_methods===undefined?current.session_delivery_methods:{
     ...Object.fromEntries(Object.entries(current.session_delivery_methods).filter(([date])=>!dates.includes(date))),
     ...parseSessionMethods(input.session_delivery_methods,dates),
@@ -274,7 +286,7 @@ export function updateSeminar(id: number, input: Partial<SeminarInput>, actorId?
   db.prepare(`
     UPDATE seminars SET
       speakers=@speakers,
-      event_type = @event_type, delivery_method = @delivery_method, social_gathering = @social_gathering, name = @name, dates = @dates, content = @content,
+      event_type = @event_type, delivery_method = @delivery_method, social_gathering = @social_gathering, name = @name, capacity=@capacity, dates = @dates, content = @content,
       lecturer_name = @lecturer_name, assistant_members = @assistant_members,
       fee_dental_hygienist = @fee_dental_hygienist, fee_dentist = @fee_dentist,
       fee_other = @fee_other, target_participants = @target_participants, audience_roles = @audience_roles,
@@ -285,6 +297,7 @@ export function updateSeminar(id: number, input: Partial<SeminarInput>, actorId?
     WHERE id = @id
   `).run({
     id,
+    capacity,
     speakers:speakers==null?null:JSON.stringify(speakers),
     session_delivery_methods: JSON.stringify(methods),
     repeat_fees: JSON.stringify(repeatFees),
@@ -347,31 +360,32 @@ function rowToParticipant(row: ParticipantRow): Participant {
 export function getParticipantsBySeminar(seminarId: number): Participant[] {
   const db = getDb();
   const rows = db
-    .prepare('SELECT p.*,r.id AS issued_receipt_id,r.issued_at AS receipt_issued_at FROM participants p LEFT JOIN participant_receipts r ON r.participant_id=p.id WHERE p.seminar_id = ? ORDER BY p.created_at ASC')
+    .prepare('SELECT p.*,r.id AS issued_receipt_id,r.issued_at AS receipt_issued_at,rs.status AS reception_status,COALESCE(rs.revision,0) AS reception_revision FROM participants p LEFT JOIN participant_receipts r ON r.participant_id=p.id LEFT JOIN participant_reception rs ON rs.participant_id=p.id AND rs.seminar_id=p.seminar_id WHERE p.seminar_id = ? ORDER BY p.created_at ASC')
     .all(seminarId) as ParticipantRow[];
   return rows.map(rowToParticipant);
 }
 
 export function getParticipantById(id: number): Participant | null {
   const db = getDb();
-  const row = db.prepare('SELECT p.*,r.id AS issued_receipt_id,r.issued_at AS receipt_issued_at FROM participants p LEFT JOIN participant_receipts r ON r.participant_id=p.id WHERE p.id = ?').get(id) as ParticipantRow | undefined;
+  const row = db.prepare('SELECT p.*,r.id AS issued_receipt_id,r.issued_at AS receipt_issued_at,rs.status AS reception_status,COALESCE(rs.revision,0) AS reception_revision FROM participants p LEFT JOIN participant_receipts r ON r.participant_id=p.id LEFT JOIN participant_reception rs ON rs.participant_id=p.id AND rs.seminar_id=p.seminar_id WHERE p.id = ?').get(id) as ParticipantRow | undefined;
   return row ? rowToParticipant(row) : null;
 }
 
 export type ParticipantInput = ParticipantFields & { seminar_id: number };
 
-export function createParticipant(input: ParticipantInput, actorId: number | null = null): Participant {
+export function createParticipant(input: ParticipantInput, actorId: number | null = null, initialReception: 'pending' | 'waitlisted' = 'pending'): Participant {
   const db = getDb();
   return db.transaction(() => {
     const { seminar_id, ...fields } = input;
     const data = parseParticipant(fields);
     const confirmation = paymentConfirmation(db, data, null, actorId);
-    const result = db.prepare(`INSERT INTO participants(seminar_id,name,receipt_name,role,email,phone,payment_status,payment_method,paid_amount,payment_confirmed_at,payment_confirmed_by,attended,receipt_number,notes)
-      VALUES(@seminar_id,@name,@receipt_name,@role,@email,@phone,@payment_status,@payment_method,@paid_amount,@payment_confirmed_at,@payment_confirmed_by,@attended,@receipt_number,@notes)`)
+    const result = db.prepare(`INSERT INTO participants(seminar_id,name,name_kana,receipt_name,role,email,phone,payment_status,payment_method,paid_amount,amount_due,payment_confirmed_at,payment_confirmed_by,attended,receipt_number,notes)
+      VALUES(@seminar_id,@name,@name_kana,@receipt_name,@role,@email,@phone,@payment_status,@payment_method,@paid_amount,@amount_due,@payment_confirmed_at,@payment_confirmed_by,@attended,@receipt_number,@notes)`)
       .run({ ...data, ...confirmation, seminar_id, attended: data.attended ? 1 : 0 });
+    createPendingReception(db, seminar_id, Number(result.lastInsertRowid), actorId, initialReception);
     const created = getParticipantById(Number(result.lastInsertRowid))!;
     paymentHistory(db, created, null, actorId);
-    createParticipantMailStore(db).onParticipant(created,null);
+    if (created.reception_status !== 'waitlisted') createParticipantMailStore(db).onParticipant(created,null);
     return created;
   }).immediate();
 }
@@ -383,14 +397,15 @@ export function updateParticipant(id: number, input: Partial<ParticipantFields>,
     if (!current) return null;
     const merged = parseParticipant(input, current);
     if (current.issued_receipt_id && (merged.payment_status !== 'paid' || merged.payment_method !== current.payment_method || merged.paid_amount !== current.paid_amount || merged.receipt_number !== current.receipt_number || merged.receipt_name !== current.receipt_name)) throw new TaskError('領収書発行済みの入金情報・領収書番号は変更できません', 409);
+    if(onlyParticipantKanaChanged(current,merged)){if((current.name_kana??'')===(merged.name_kana??''))return current;db.prepare('UPDATE participants SET name_kana=? WHERE id=?').run(merged.name_kana??'',id);return getParticipantById(id);}
     const confirmation = input.payment_status === 'paid' || current.payment_status !== merged.payment_status || ('paid_amount' in input && merged.paid_amount !== current.paid_amount)
       ? paymentConfirmation(db, merged, current, actorId)
       : { payment_confirmed_at: current.payment_confirmed_at, payment_confirmed_by: current.payment_confirmed_by };
     db.prepare(`
       UPDATE participants SET
-        name = @name, receipt_name=@receipt_name, role = @role, email = @email, phone = @phone,
+        name = @name, name_kana=@name_kana, receipt_name=@receipt_name, role = @role, email = @email, phone = @phone,
         payment_status = @payment_status, attended = @attended,
-        receipt_number = @receipt_number, notes = @notes, payment_method=@payment_method, paid_amount=@paid_amount,
+        receipt_number = @receipt_number, notes = @notes, payment_method=@payment_method, paid_amount=@paid_amount, amount_due=@amount_due,
         payment_confirmed_at=@payment_confirmed_at,payment_confirmed_by=@payment_confirmed_by
       WHERE id = @id
     `).run({ ...merged, ...confirmation, id, attended: merged.attended ? 1 : 0 });
@@ -408,7 +423,7 @@ function paymentConfirmation(db: Database.Database, input: ParticipantFields, cu
   return { payment_confirmed_at: current?.payment_confirmed_at ?? new Date().toISOString(), payment_confirmed_by: current?.payment_confirmed_by ?? actorId };
 }
 function paymentHistory(db: Database.Database, after: Participant, before: Participant | null, actorId: number | null) {
-  const snapshot = (p: Participant) => ({ payment_status: p.payment_status, payment_method: p.payment_method, paid_amount: p.paid_amount, payment_confirmed_at: p.payment_confirmed_at });
+  const snapshot = (p: Participant) => ({ payment_status: p.payment_status, payment_method: p.payment_method, paid_amount: p.paid_amount, amount_due: p.amount_due, payment_confirmed_at: p.payment_confirmed_at });
   const next = JSON.stringify(snapshot(after)), previous = before ? JSON.stringify(snapshot(before)) : null;
   if (next !== previous) db.prepare('INSERT INTO participant_payment_history(seminar_id,participant_id,actor_id,before_json,after_json) VALUES(?,?,?,?,?)').run(after.seminar_id, after.id, actorId, previous, next);
 }

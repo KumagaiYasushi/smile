@@ -53,7 +53,7 @@ test('all event types require occurrence; time edits and rescheduling preserve o
     const event=createSeminar({...eventInput,event_type,event_times:{'2027-01-01':{start:'09:00',end:null}}});
     assert.equal(event.lecturer_role,null);
     assert.deepEqual(updateSeminar(event.id,{notes:'維持'}).event_times,event.event_times);
-    const schedules=createRescheduleStore(db);
+    const schedules=createRescheduleStore(db,{legacyTasks:true});
     assert.throws(()=>schedules.preview(event.id,{dates:['2027-01-01','2027-02-01'],base_date:null}),/単回/);
     const preview=schedules.preview(event.id,{dates:['2027-02-01'],base_date:'2027-02-01'});
     updateSeminar(event.id,{occurrence_type:'MULTIPLE'});
@@ -76,6 +76,70 @@ test('participant validation rejects forged confirmation, bad amounts and types 
   assert.equal('id' in edited,false);
   for(const input of [{payment_confirmed_at:'forged'},{payment_confirmed_by:1},{seminar_id:1},{issued_receipt_id:1},{paid_amount:-1},{paid_amount:1.5},{paid_amount:'100'},{attended:1},{payment_method:'toString'},{payment_status:null}]) assert.throws(()=>parseParticipant({name:'A',...input}));
 });
+
+test('invoice amount is optional, independent of paid status/amount, and validates integer yen', () => {
+  assert.equal(parseParticipant({name:'架空参加者'}).amount_due,null);
+  assert.equal(parseParticipant({name:'架空参加者',amount_due:0}).amount_due,0);
+  const unpaid=parseParticipant({name:'架空参加者',amount_due:10000,payment_status:'unpaid'});
+  assert.equal(unpaid.amount_due,10000);assert.equal(unpaid.paid_amount,null);
+  assert.equal(parseParticipant({notes:'保持'},unpaid).amount_due,10000);
+  assert.equal(parseParticipant({amount_due:null},unpaid).amount_due,null);
+  const paid=parseParticipant({name:'架空参加者',amount_due:10000,payment_status:'paid',paid_amount:8800});
+  assert.equal(paid.amount_due,10000);assert.equal(paid.paid_amount,8800);
+  for(const amount_due of [-1,0.5,'10000',true,{},[],NaN,Infinity,Number.MAX_SAFE_INTEGER+1,undefined]) assert.throws(()=>parseParticipant({name:'架空参加者',amount_due}));
+});
+
+test('invoice edits retain actual payments and issued receipt snapshots without confirming unpaid records', () => inDatabase(`
+  const event=createSeminar(eventInput),receipts=createReceiptStore(db);
+  const p=createParticipant({...pInput,seminar_id:event.id,amount_due:10000},1);
+  assert.equal(p.amount_due,10000);assert.equal(p.paid_amount,null);assert.equal(p.payment_confirmed_at,null);
+  assert.equal(updateParticipant(p.id,{notes:'保持'},1).amount_due,10000);
+  const confirmed=updateParticipant(p.id,{payment_status:'paid',paid_amount:8800},1);
+  const issued=receipts.issue(event.id,p.id,1).receipt;
+  const rawReceipt=db.prepare('SELECT * FROM participant_receipts WHERE participant_id=?').get(p.id);
+  const historyBefore=db.prepare('SELECT * FROM participant_payment_history WHERE participant_id=? ORDER BY id').all(p.id);
+  const updated=updateParticipant(p.id,{amount_due:12000},1);
+  assert.equal(updated.amount_due,12000);assert.equal(updated.paid_amount,8800);
+  assert.equal(updated.payment_confirmed_at,confirmed.payment_confirmed_at);assert.equal(updated.payment_confirmed_by,confirmed.payment_confirmed_by);
+  assert.equal(updated.payment_status,'paid');assert.equal(updated.attended,false);
+  assert.deepEqual(receipts.get(event.id,p.id),issued);assert.equal(issued.amount,8800);
+  assert.deepEqual(db.prepare('SELECT * FROM participant_receipts WHERE participant_id=?').get(p.id),rawReceipt);
+  assert.deepEqual(db.prepare('SELECT * FROM participant_payment_history WHERE participant_id=? ORDER BY id LIMIT ?').all(p.id,historyBefore.length),historyBefore);
+  const latest=db.prepare('SELECT before_json,after_json FROM participant_payment_history WHERE participant_id=? ORDER BY id DESC LIMIT 1').get(p.id);
+  assert.equal(JSON.parse(latest.before_json).amount_due,10000);assert.equal(JSON.parse(latest.after_json).amount_due,12000);
+  assert.equal(JSON.parse(latest.after_json).paid_amount,8800);
+  updateSeminar(event.id,{fee_dentist:99000});assert.equal(getParticipantById(p.id).amount_due,12000);
+  assert.equal(updateParticipant(p.id,{amount_due:0},1).amount_due,0);
+  assert.equal(updateParticipant(p.id,{amount_due:null},1).amount_due,null);
+  assert.deepEqual(receipts.get(event.id,p.id),issued);
+  for(const patch of [{paid_amount:1},{payment_status:'unpaid'}])assert.throws(()=>updateParticipant(p.id,patch,1),/発行済み/);
+`));
+
+test('invoice changes roll back with their payment audit and leave issued receipts untouched', () => inDatabase(`
+  const event=createSeminar(eventInput),p=createParticipant({...pInput,seminar_id:event.id,amount_due:10000,payment_status:'paid',paid_amount:8800},1);
+  const receipts=createReceiptStore(db),issued=receipts.issue(event.id,p.id,1).receipt,before=getParticipantById(p.id);
+  db.exec("CREATE TRIGGER fail_invoice_audit BEFORE INSERT ON participant_payment_history BEGIN SELECT RAISE(ABORT,'audit unavailable'); END");
+  assert.throws(()=>updateParticipant(p.id,{amount_due:12000},1),/audit unavailable/);
+  assert.deepEqual(getParticipantById(p.id),before);assert.deepEqual(receipts.get(event.id,p.id),issued);
+`));
+
+test('additive invoice migration preserves legacy rows, timestamps, payment history and issued receipts', () => inDatabase(`
+  const event=createSeminar(eventInput),receipts=createReceiptStore(db);
+  const paid=createParticipant({...pInput,seminar_id:event.id,payment_status:'paid',paid_amount:8800},1);
+  receipts.issue(event.id,paid.id,1);
+  createParticipant({...pInput,seminar_id:event.id,name:'架空未入金'},1);
+  db.exec('ALTER TABLE participants DROP COLUMN amount_due');
+  db.exec("UPDATE participant_payment_history SET before_json=CASE WHEN before_json IS NULL THEN NULL ELSE json_remove(before_json,'$.amount_due') END,after_json=json_remove(after_json,'$.amount_due')");
+  const before={participants:db.prepare('SELECT * FROM participants ORDER BY id').all(),receipts:db.prepare('SELECT * FROM participant_receipts').all(),history:db.prepare('SELECT * FROM participant_payment_history ORDER BY id').all(),sequences:db.prepare('SELECT * FROM sqlite_sequence ORDER BY name').all()};
+  db.close();
+  const {execFileSync}=await import('node:child_process');
+  const source="const {getDb}=await import("+JSON.stringify(${JSON.stringify(moduleUrl('db'))})+");const db=getDb();console.log(JSON.stringify({participants:db.prepare('SELECT * FROM participants ORDER BY id').all(),receipts:db.prepare('SELECT * FROM participant_receipts').all(),history:db.prepare('SELECT * FROM participant_payment_history ORDER BY id').all(),sequences:db.prepare('SELECT * FROM sqlite_sequence ORDER BY name').all()}));db.close()";
+  const read=()=>JSON.parse(execFileSync(process.execPath,['--input-type=module','--eval',source],{env:process.env,encoding:'utf8'}));
+  const after=read();assert(after.participants.every(p=>p.amount_due===null));
+  const withoutInvoice=after.participants.map(({amount_due,...row})=>row);
+  assert.deepEqual(withoutInvoice,before.participants);assert.deepEqual(after.receipts,before.receipts);assert.deepEqual(after.history,before.history);assert.deepEqual(after.sequences,before.sequences);
+  assert.deepEqual(read(),after);
+`));
 
 test('only confirmed bank transfers issue immutable receipts for the actual amount; retries and scope are safe', () => inDatabase(`
   const event=createSeminar(eventInput), second=createSeminar({...eventInput,name:'別イベント'});

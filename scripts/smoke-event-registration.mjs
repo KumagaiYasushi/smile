@@ -8,13 +8,12 @@ export async function smokeEventRegistration(client) {
   const attendance=[lecturer,support].map(p=>({member_id:p.id,member_version:p.version,version:0,responses:{[dates[0]]:p===lecturer?'AM_ONLY':'PM_ONLY',[dates[1]]:'UNANSWERED'}}));
   const registration={schedule:dates,attendance,lunch:[{action:'create',data:{...emptyLunch(),date:dates[0],target:'EXTERNAL_LECTURER',quantity:2,unit_price:900,shop_name:'架空の登録時店舗'}}]};
   const ids=[];
-  const template=(await json('/api/task-templates','POST',{event_type:'SEMINAR',title:'登録一括検証用タスク',relative_days:-1},201)).template;
   try {
     const before=(await json('/api/seminars')).length;
-    await client.request('/api/seminars','POST',{name:'全体を戻す',occurrence_type:'MULTIPLE',dates,task_base_date:dates[0],registration:{...registration,lunch:[{action:'create',data:{...emptyLunch(),quantity:-1}}]}},400);
+    await client.request('/api/seminars','POST',{name:'全体を戻す',occurrence_type:'MULTIPLE',dates,registration:{...registration,lunch:[{action:'create',data:{...emptyLunch(),quantity:-1}}]}},400);
     assert.equal((await json('/api/seminars')).length,before);
     for(const event_type of ['BASIC_COURSE','LECTURE','SEMINAR']) {
-      const event=await json('/api/seminars','POST',{name:'架空の出欠昼食一括登録',event_type,occurrence_type:'MULTIPLE',dates,task_base_date:dates[0],registration},201);ids.push(event.id);
+      const event=await json('/api/seminars','POST',{name:'架空の出欠昼食一括登録',event_type,occurrence_type:'MULTIPLE',dates,registration},201);ids.push(event.id);
       const path=`/api/seminars/${event.id}`;
       let staff=await json(`${path}/staff-attendance`),food=await json(`${path}/lunch`);
       assert.equal(staff.people.length,2);assert.equal(food.plans.length,1);assert.equal(food.plans[0].quantity,2);
@@ -33,7 +32,5 @@ export async function smokeEventRegistration(client) {
     console.log('PASS: registration-form attendance/lunch for all event types, atomic create/edit, rollback, conflicts, CSRF and later additions');
   } finally {
     for(const id of ids)await client.request(`/api/seminars/${id}`,'DELETE');
-    const current=(await json('/api/task-templates')).templates.find(p=>p.id===template.id);
-    if(current)await client.request(`/api/task-templates/${current.id}`,'PATCH',{active:false,version:current.version});
   }
 }

@@ -56,10 +56,13 @@ try {
     const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', production ? 'start' : 'dev', '--hostname', host, '--port', port], {
       cwd: project, stdio: 'inherit', env: { ...process.env, APP_ORIGIN: origin },
     });
-    process.on('SIGTERM', () => server.kill('SIGTERM'));
-    process.on('SIGINT', () => server.kill('SIGINT'));
-    server.on('error', () => { console.error('検証用サーバーを起動できませんでした'); process.exitCode = 1; });
-    server.on('exit', code => { process.exitCode = code ?? 0; });
+    const backup = process.env.SMILE_AUTOMATIC_BACKUP === '1' && process.env.SMILE_VERIFICATION_EPHEMERAL !== '1'
+      ? spawn(process.execPath, ['scripts/automatic-backup.mjs'], { cwd: project, stdio: 'inherit', env: process.env }) : null;
+    backup?.on('error', () => console.error('自動バックアップを起動できませんでした。「バックアップの確認」で状況を確認してください。'));
+    process.on('SIGTERM', () => { server.kill('SIGTERM'); backup?.kill('SIGTERM'); });
+    process.on('SIGINT', () => { server.kill('SIGINT'); backup?.kill('SIGINT'); });
+    server.on('error', () => { backup?.kill('SIGTERM'); console.error('検証用サーバーを起動できませんでした'); process.exitCode = 1; });
+    server.on('exit', code => { backup?.kill('SIGTERM'); process.exitCode = code ?? 0; });
   }
 } catch (error) {
   console.error(error?.name === 'AuthError' || error?.constructor === Error ? error.message : '検証環境を準備できませんでした。設定と専用ディレクトリを確認してください');

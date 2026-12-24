@@ -1,0 +1,30 @@
+.page { min-width: 0; color: #203449; }
+.header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.4rem; border: 1px solid #bce8e5; border-radius: 1.4rem; background: #effbf8; }
+.header > div:first-child { min-width: 0; flex: 1 1 20rem; }
+.header h1 { overflow-wrap: anywhere; }
+.headerActions, .buttonRow { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.primaryButton { display: inline-flex; align-items: center; justify-content: center; min-height: 3rem; border: 1px solid #0369a1; border-radius: .9rem; background: #0369a1; color: #fff; padding: .7rem 1rem; font-weight: 700; }
+.primaryButton:hover { background: #075985; }
+.jumps { display: flex; flex-wrap: wrap; gap: .5rem; }
+.jumps button { min-height: 2.75rem; border: 1px solid #c4dee9; border-radius: .75rem; padding: .5rem 1rem; background: #fff; color: #155e75; font-size: .875rem; font-weight: 700; }
+.jumps button:hover { background: #eaf8fc; }
+.columns { display: grid; gap: 1.25rem; }
+.infoColumn { display: grid; min-width: 0; gap: 1.25rem; align-items: start; }
+.card { min-width: 0; border: 1px solid #cde3ef; border-radius: 1.2rem; padding: 1.25rem; background: #fff; scroll-margin-top: 1rem; }
+.card > h2 { color: #155e75; border-bottom-color: #dcecf4; }
+.card:focus-visible { outline: 3px solid #0284c7; outline-offset: 3px; }
+.row { display: grid; min-width: 0; gap: .35rem; font-size: .875rem; }
+.row > dt { color: #526475; font-weight: 600; }
+.row > dd { min-width: 0; overflow-wrap: anywhere; color: #203449; }
+.help { margin: -.25rem 0 1rem; color: #475569; font-size: .8rem; }
+.checklist { display: grid; gap: .65rem; }
+.checklist button { min-height: 3rem; }
+.buttonRow button { min-height: 2.75rem; }
+.deleteArea { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; border: 1px solid #f1d7d7; border-radius: 1rem; padding: 1rem 1.25rem; background: #fff; }
+.deleteArea h2 { color: #991b1b; font-size: .875rem; font-weight: 700; }
+.deleteArea p { margin-top: .25rem; color: #526475; font-size: .8rem; }
+.deleteButton { min-height: 2.75rem; border: 1px solid #edb6b6; border-radius: .75rem; background: #fff; color: #b91c1c; padding: .5rem 1rem; font-size: .875rem; font-weight: 700; }
+.deleteButton:hover { background: #fff1f2; }
+@media (min-width: 640px) { .row { grid-template-columns: 7rem minmax(0,1fr); gap: 1rem; } .checklist { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (min-width: 1280px) { .infoColumn { grid-template-columns: repeat(2,minmax(0,1fr)); } .infoColumn > :first-child, .infoColumn > :global(#overview-sns), .infoColumn > :global(#overview-notes) { grid-column: 1 / -1; } }
+@media (max-width: 400px) { .header, .card { padding: 1rem; } .headerActions { width: 100%; } .headerActions > a { flex: 1 1 auto; } .jumps button { flex: 1 1 40%; padding: .5rem; } }

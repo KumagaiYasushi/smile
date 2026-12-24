@@ -5,7 +5,7 @@ import {createStandardTaskStore,STANDARD_TASKS} from '../lib/standard-tasks.ts';
 import {createTaskStore} from '../lib/tasks.ts';
 import {eventSessionName} from '../types/event-session.ts';
 import {buildHomeRows} from '../types/home.ts';
-function fixture(){const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(`CREATE TABLE seminars(id INTEGER PRIMARY KEY,external_lecturer TEXT);CREATE TABLE auth_users(id INTEGER PRIMARY KEY,email TEXT,active INTEGER);INSERT INTO auth_users VALUES(1,'member@example.invalid',1),(2,'inactive@example.invalid',0);`);for(const [id,status]of [[1,'YES'],[2,'NO']])db.prepare('INSERT INTO seminars VALUES(?,?)').run(id,JSON.stringify({status}));return {db,store:createStandardTaskStore(db),tasks:createTaskStore(db)};}
+function fixture(){const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(`CREATE TABLE seminars(id INTEGER PRIMARY KEY,external_lecturer TEXT);CREATE TABLE auth_users(id INTEGER PRIMARY KEY,email TEXT,active INTEGER);INSERT INTO auth_users VALUES(1,'member@example.invalid',1),(2,'inactive@example.invalid',0);`);for(const [id,status]of [[1,'YES'],[2,'NO']])db.prepare('INSERT INTO seminars VALUES(?,?)').run(id,JSON.stringify({status}));return {db,store:createStandardTaskStore(db,{legacyEnabled:true}),tasks:createTaskStore(db)};}
 test('guest events receive three standard tasks; other events receive one, with no invented due dates or assignments',()=>{
   const {db,store,tasks}=fixture();try{
     assert.equal(store.initialize(1,1).created,3);assert.equal(store.initialize(2,1).created,1);
@@ -51,3 +51,16 @@ test('a saved email draft protects legacy document tasks from automatic deletion
   const task=tasks.createTask(1,{title:'外部講師への略歴の依頼'},1);db.prepare("INSERT INTO event_standard_tasks(seminar_id,task_key,task_id,actor_id) VALUES(1,'biography',?,1)").run(task.id);
   db.exec('CREATE TABLE event_task_mail(task_id INTEGER PRIMARY KEY);');db.prepare('INSERT INTO event_task_mail VALUES(?)').run(task.id);store.initialize(1,1);assert.equal(tasks.getTask(1,task.id).title,task.title);assert.equal(tasks.listTasks(1).length,4);
 }finally{db.close();}});
+
+test('retired defaults never create or merge standard tasks and preserve old markers',()=>{
+  const {db,store}=fixture();
+  try{
+    store.initialize(1,1);
+    const before=db.prepare('SELECT * FROM event_tasks ORDER BY id').all(),markers=db.prepare('SELECT * FROM event_standard_tasks ORDER BY task_key').all();
+    const retired=createStandardTaskStore(db);
+    assert.deepEqual(retired.initialize(1,1),{created:0});
+    assert.deepEqual(retired.initialize(2,1),{created:0});
+    assert.deepEqual(db.prepare('SELECT * FROM event_tasks ORDER BY id').all(),before);
+    assert.deepEqual(db.prepare('SELECT * FROM event_standard_tasks ORDER BY task_key').all(),markers);
+  }finally{db.close();}
+});

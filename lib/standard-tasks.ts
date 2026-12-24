@@ -6,10 +6,10 @@ export const STANDARD_TASKS=[
   {key:'materials',title:'外部講師への資料一括依頼（略歴・写真・抄録300字・800字）',external:true},
   {key:'participant_confirmation',title:'参加者への確認メール',external:false},
 ] as const;
-export function createStandardTaskStore(db:Database.Database){
+export function createStandardTaskStore(db:Database.Database,{legacyEnabled=false}:{legacyEnabled?:boolean}={}){
   const tasks=createTaskStore(db);
   db.exec(`CREATE TABLE IF NOT EXISTS event_standard_tasks(seminar_id INTEGER NOT NULL REFERENCES seminars(id) ON DELETE CASCADE,task_key TEXT NOT NULL,task_id INTEGER REFERENCES event_tasks(id) ON DELETE SET NULL,actor_id INTEGER NOT NULL,created_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')),PRIMARY KEY(seminar_id,task_key));`);
-  return {initialize(seminarId:number,actorId:number){return db.transaction(()=>{
+  return {initialize(seminarId:number,actorId:number){if(!legacyEnabled)return {created:0};return db.transaction(()=>{
     if(!db.prepare('SELECT id FROM auth_users WHERE id=? AND active=1').get(actorId))throw new TaskError('有効な運営メンバーとしてログインしてください',403);
     const event=db.prepare('SELECT * FROM seminars WHERE id=?').get(seminarId) as {external_lecturer?:string;lecturer_role?:string;lecturer_name?:string;speakers?:string|null}|undefined;
     if(!event)throw new TaskError('イベントが見つかりません',404);

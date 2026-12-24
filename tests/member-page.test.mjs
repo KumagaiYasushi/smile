@@ -17,7 +17,7 @@ function fixture() {
     INSERT INTO seminars VALUES(1,'複数回セミナー','["2027-06-01","2027-06-08"]','SEMINAR','[]','',NULL,'{"status":"NO","id":null,"name":"","facility":""}','[]'),
       (2,'過去の講演会','["2026-01-01"]','LECTURE','[]','',NULL,'{"status":"NO","id":null,"name":"","facility":""}','[]'),
       (3,'日程未定','[]','OTHER','[]','',NULL,'{"status":"NO","id":null,"name":"","facility":""}','[]');`);
-  const page = createMemberPageStore(db), roles = createEventRoleStore(db), tasks = createTaskStore(db), links = createTaskRoleLinkStore(db), roster = createStaffRosterStore(db);
+  const page = createMemberPageStore(db,{legacyTasks:true}), roles = createEventRoleStore(db), tasks = createTaskStore(db), links = createTaskRoleLinkStore(db), roster = createStaffRosterStore(db);
   const people = createSocietyMemberStore(db).list(), a = people.find(p => p.role === 'SOCIETY_LECTURER'), b = people.find(p => p.role === 'SOCIETY_SUPPORT');
   const person = p => ({ member_id: p.id, member_version: p.version });
   roles.save(1, { version: 0, assignments: { ...emptyRoleAssignments(), VENUE: [person(a), person(b)] }, day_assignments: {
@@ -135,4 +135,17 @@ test('alerts distinguish overdue, within seven days, completed tasks, past atten
     db.prepare('UPDATE society_members SET active=0 WHERE id=?').run(a.id);
     assert.throws(() => read(), { status: 404 }); assert.ok(!page.read(null, 1).members.some(p => p.id === a.id));
   } finally { db.close(); }
+});
+
+test('active member pages keep attendance and roles while excluding archived task alerts and writes',()=>{
+  const {db,a,create,attendance,tasks}=fixture();
+  try{
+    const archived=create('archived overdue task','VENUE',null,{due_date:'2026-01-01'}),active=createMemberPageStore(db),before=tasks.getTask(1,archived.id);
+    const page=active.read(a.id,1,'2027-06-01');assert.ok(page.events.some(event=>event.roles.length));
+    for(const event of page.events){assert.deepEqual(event.tasks,[]);assert.ok(event.alerts.every(alert=>!['OVERDUE','DUE_SOON'].includes(alert.kind)));}
+    assert.throws(()=>active.setTaskStatus(a.id,1,archived.id,{status:'DONE'},1),{status:410});
+    active.setAttendance(a.id,1,attendance(a.id,'2027-06-01','ATTENDING'),1);
+    assert.equal(active.read(a.id,1,'2027-06-01').events.find(event=>event.id===1).attendance.responses['2027-06-01'],'ATTENDING');
+    assert.deepEqual(tasks.getTask(1,archived.id),before);
+  }finally{db.close();}
 });

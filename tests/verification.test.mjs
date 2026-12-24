@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
+import {createTaskStore} from '../lib/tasks.ts';
 
 const script = fileURLToPath(new URL('../scripts/verification.mjs', import.meta.url));
 
-test('verification setup uses a separate DB/key, seeds all features once, and preserves passwords and manual edits on repeat', () => {
+test('verification setup seeds active features without tasks and preserves passwords, manual edits and archived tasks on repeat', () => {
   const directory = mkdtempSync(join(tmpdir(), 'smile-verification-'));
   const normal = join(directory, 'normal'), verification = join(directory, 'verification');
   mkdirSync(normal); const original = join(normal, 'seminars.db'); writeFileSync(original, 'normal-data-marker');
@@ -32,12 +33,13 @@ test('verification setup uses a separate DB/key, seeds all features once, and pr
     assert.equal(db.prepare('SELECT count(*) n FROM venues').get().n, 1);
     assert.equal(db.prepare('SELECT count(*) n FROM event_staff').get().n, 9);
     assert.equal(db.prepare('SELECT count(*) n FROM participants').get().n, 3);
-    assert.equal(db.prepare('SELECT count(*) n FROM task_templates').get().n, 0);
-    assert.equal(db.prepare('SELECT count(*) n FROM event_tasks').get().n, 3);
+    for(const name of ['task_templates','event_tasks'])if(db.prepare("SELECT name FROM sqlite_master WHERE name=?").get(name))assert.equal(db.prepare('SELECT count(*) n FROM '+name).get().n,0);
+    const archived=createTaskStore(db).createTask(1,{title:'保持する過去のタスク'},1);
     assert.equal(db.prepare("SELECT count(*) n FROM event_lunch_plans WHERE json_extract(input_json,'$.target')='EXTERNAL_LECTURER'").get().n, 3);
     db.prepare('UPDATE seminars SET notes=? WHERE id=1').run('手動編集を保持');
     execFileSync(process.execPath, [script, 'setup', 'verifier@example.invalid'], { env, input: '', stdio: 'pipe' });
     assert.equal(db.prepare('SELECT notes FROM seminars WHERE id=1').get().notes, '手動編集を保持');
+    assert.deepEqual(createTaskStore(db).getTask(1,archived.id),archived);
     assert.equal(db.prepare('SELECT count(*) n FROM seminars').get().n, 3);
     assert.equal(db.prepare('SELECT password_hash FROM auth_users').get().password_hash, hash);
     assert.equal(createHash('sha256').update(readFileSync(keyPath)).digest('hex'), keyHash);

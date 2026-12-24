@@ -4,12 +4,15 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createParticipantMailStore} from '../lib/participant-mail.ts';
+import {createReceiptMailStore} from '../lib/receipt-mail.ts';
 import {createReceiptStore} from '../lib/receipts.ts';
 import {TaskError} from '../types/task.ts';
 import {participantFormScript} from '../lib/participant-form-script.ts';
+import {saveWaitlistSettings} from '../lib/participant-waitlist.ts';
+import {saveParticipantReception} from '../lib/participant-reception.ts';
 const directory=mkdtempSync(join(tmpdir(),'smile-auto-mail-'));process.env.SMILE_DATA_DIR=directory;
 const {getDb,createSeminar,createParticipant,updateParticipant,getParticipantById}=await import('../lib/db.ts');
-const db=getDb();db.exec('CREATE TABLE auth_users(id INTEGER PRIMARY KEY,active INTEGER);INSERT INTO auth_users VALUES(1,1),(2,0),(3,1)');
+const db=getDb();db.exec("CREATE TABLE auth_users(id INTEGER PRIMARY KEY,active INTEGER,email TEXT);INSERT INTO auth_users VALUES(1,1,'organizer@example.invalid'),(2,0,'inactive@example.invalid'),(3,1,'other@example.invalid')");
 after(()=>{db.close();rmSync(directory,{recursive:true,force:true});});
 function fixture(type='BASIC_COURSE'){
   const event=createSeminar({event_type:type,occurrence_type:'SINGLE',event_times:{},name:'自動メールの架空イベント',dates:['2027-06-01'],content:'',lecturer_name:'',assistant_members:[],fee_dental_hygienist:3000,fee_dentist:5000,fee_other:2000,target_participants:'',venue:'架空会議室',venue_fee:0,sns_announcement:'',notes:''},1),store=createParticipantMailStore(db),sent=[];
@@ -19,14 +22,29 @@ function fixture(type='BASIC_COURSE'){
   return {event,store,gateway,sent,save,person};
 }
 function text(mime){const encoded=mime.split('Content-Transfer-Encoding: base64\r\n\r\n')[1].split('\r\n--')[0];return Buffer.from(encoded.replace(/\r\n/g,''),'base64').toString();}
+test('waitlisted registrations neither enqueue nor send, while preexisting queued mail is retained',async()=>{
+  const f=fixture();f.save();const p=f.person();
+  saveWaitlistSettings(db,f.event.id,{enabled:true,expected_revision:0},1);
+  saveParticipantReception(db,f.event.id,p.id,{status:'waitlisted',expected_revision:1},1);
+  const before=db.prepare('SELECT * FROM participant_mail_outbox WHERE seminar_id=?').all(f.event.id);
+  updateParticipant(p.id,{notes:'架空の待機中のメモ'},1);
+  const current=getParticipantById(p.id);f.store.onParticipant(current,current);
+  await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');
+  assert.equal(f.sent.length,0);
+  assert.deepEqual(db.prepare('SELECT * FROM participant_mail_outbox WHERE seminar_id=?').all(f.event.id),before);
+  const waiting=createParticipant({seminar_id:f.event.id,name:'架空の新規待機者',email:'waiting@example.invalid'},1,'waitlisted');
+  f.store.onParticipant(waiting,null);
+  assert.deepEqual(db.prepare('SELECT * FROM participant_mail_outbox WHERE seminar_id=?').all(f.event.id),before);
+});
 test('registration mails select one of two banks, omit optional consultation, and include homework only for basic courses',async()=>{
   const f=fixture();f.save({bank_id:2,consultation_url:''});f.person();assert.equal(f.store.read(f.event.id).jobs[0].phase,'QUEUED');await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');assert.equal(f.sent.length,1);const body=text(f.sent[0]);assert.ok(body.includes('お申し込みいただき、誠にありがとうございます'));assert.ok(body.includes('テスト口座2'));assert.ok(!body.includes('テスト口座1'));assert.ok(!body.includes('臨床のお悩み'));assert.ok(body.includes('症例を1つ'));assert.ok(body.includes('3,000円'));
   await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');assert.equal(f.sent.length,1);
   const seminar=fixture('SEMINAR');seminar.save();seminar.person({role:'dentist'});await seminar.store.dispatch(seminar.event.id,seminar.gateway,'https://app.example.invalid');assert.ok(text(seminar.sent[0]).includes('https://forms.gle/clinical'));assert.ok(!text(seminar.sent[0]).includes('事前課題'));assert.ok(text(seminar.sent[0]).includes('5,000円'));assert.throws(()=>seminar.save({homework:'課題'}),/ベーシック/);
 });
-test('confirming payment automatically queues one immutable PDF receipt with the application receipt addressee',async()=>{
+test('payment saves never auto-send or issue receipts; explicit review sends one immutable attachment',async()=>{
   const f=fixture();f.save();const p=f.person();await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');updateParticipant(p.id,{payment_status:'paid',paid_amount:3000},1);
-  await Promise.all([f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid'),f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid')]);assert.equal(f.sent.length,2);const mime=f.sent[1];assert.ok(text(mime).includes('ご入金を確認'));assert.ok(mime.includes('Content-Disposition: attachment; filename="receipt.pdf"'));
+  await Promise.all([f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid'),f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid')]);assert.equal(f.sent.length,1);assert.throws(()=>createReceiptStore(db).get(f.event.id,p.id),{status:404});
+  createReceiptStore(db).issue(f.event.id,p.id,1);const manual=createReceiptMailStore(db,f.gateway),info=manual.read(f.event.id,p.id,1),preview=await manual.prepare(f.event.id,p.id,1,{draft:info.draft,context:info.context});assert.equal(f.sent.length,1);await manual.send(f.event.id,p.id,1,{token:preview.token,confirmed:true},'https://app.example.invalid');assert.equal(f.sent.length,2);const mime=f.sent[1];assert.ok(text(mime).includes('ご入金を確認'));assert.ok(mime.includes('Content-Disposition: attachment; filename="receipt.pdf"'));
   const encoded=mime.split('Content-Disposition: attachment; filename="receipt.pdf"\r\nContent-Transfer-Encoding: base64\r\n\r\n')[1].split('\r\n--')[0],pdf=Buffer.from(encoded.replace(/\r\n/g,''),'base64');assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.ok(pdf.length>10000);
   const receipt=createReceiptStore(db).get(f.event.id,p.id);assert.equal(receipt.participant_name,'宛名確認用の医療法人');assert.equal(receipt.amount,3000);assert.ok(getParticipantById(p.id).issued_receipt_id);
   updateParticipant(p.id,{notes:'メモの変更'},1);await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');assert.equal(f.sent.length,2);assert.throws(()=>updateParticipant(p.id,{receipt_name:'別の宛名'},1),{status:409});
@@ -58,8 +76,10 @@ test('switching or disconnecting the sender blocks delivery; explicit Gmail reje
 });
 
 
-test('revoked credentials before sending remain retryable without duplicating a receipt',async()=>{
-  const f=fixture();f.save();const p=f.person();updateParticipant(p.id,{payment_status:'paid',paid_amount:3000},1);
-  await f.store.dispatch(f.event.id,{...f.gateway,request:async()=>{throw new TaskError('credentials revoked',409);}},'https://app.example.invalid');
-  assert.ok(f.store.read(f.event.id).jobs.every(p=>p.phase==='QUEUED'));const receipt=createReceiptStore(db).get(f.event.id,p.id);await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');assert.equal(f.sent.length,2);assert.equal(createReceiptStore(db).get(f.event.id,p.id).id,receipt.id);
+test('explicit Gmail rejection needs new receipt review and is never automatically retried',async()=>{
+  const f=fixture();f.save();const p=f.person();await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');updateParticipant(p.id,{payment_status:'paid',paid_amount:3000},1);
+  const receipt=createReceiptStore(db).issue(f.event.id,p.id,1).receipt;
+  const manual=createReceiptMailStore(db,{...f.gateway,request:async()=>{throw new TaskError('credentials revoked',409);}}),info=manual.read(f.event.id,p.id,1),preview=await manual.prepare(f.event.id,p.id,1,{draft:info.draft,context:info.context});
+  assert.equal((await manual.send(f.event.id,p.id,1,{token:preview.token,confirmed:true},'https://app.example.invalid')).phase,'BLOCKED');
+  await f.store.dispatch(f.event.id,f.gateway,'https://app.example.invalid');assert.equal(f.sent.length,1);assert.equal(createReceiptStore(db).get(f.event.id,p.id).id,receipt.id);
 });

@@ -43,19 +43,21 @@ export default function LoginPage() {
           <p>このキーは第三者に共有しないでください。確認完了までは管理画面を利用できません。</p>
         </div>
       )}
-      <form onSubmit={submit} className="space-y-4">
+      <form action="/api/auth/form" method="post" onSubmit={submit} className="space-y-4">
+        <input type="hidden" name="stage" value={stage === 'password' ? 'password' : 'mfa'} />
         {stage === 'password' ? <>
           <label className="block text-sm font-medium">メールアドレス
-            <input type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
+            <input name="email" type="email" autoComplete="username" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
           </label>
           <label className="block text-sm font-medium">パスワード
-            <input type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
+            <input name="password" type="password" autoComplete="current-password" required maxLength={128} value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
           </label>
         </> : <label className="block text-sm font-medium">認証アプリの確認コード
-          <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
+          <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={(e) => setCode(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 p-3" />
         </label>}
         <button disabled={busy} className="w-full rounded-lg bg-sky-800 text-white p-3 font-bold disabled:opacity-50">{busy ? '確認中…' : stage === 'password' ? 'ログイン' : '確認する'}</button>
       </form>
+      <p><a href="/login/basic" className="text-sm text-sky-700 underline">画面が切り替わらない場合はこちら</a></p>
       {stage !== 'password' && <button className="text-sm text-sky-700 underline" onClick={() => { setStage('password'); setSecret(''); setCode(''); setError(''); }}>ログインからやり直す</button>}
     </section>
   );

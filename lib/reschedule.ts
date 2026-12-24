@@ -10,9 +10,9 @@ import { validateOccurrences } from '../types/event-schedule.ts';
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-export function createRescheduleStore(db: Database.Database) {
-  createTemplateStore(db);
-  const tasks = createTaskStore(db);
+export function createRescheduleStore(db: Database.Database,{legacyTasks=false}:{legacyTasks?:boolean}={}) {
+  if(legacyTasks)createTemplateStore(db);
+  const tasks = legacyTasks?createTaskStore(db):null;
   db.exec(`
     CREATE TABLE IF NOT EXISTS event_schedule_state (
       seminar_id INTEGER PRIMARY KEY REFERENCES seminars(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 0
@@ -37,11 +37,11 @@ export function createRescheduleStore(db: Database.Database) {
     if ('occurrence_type' in current) validateOccurrences(current.occurrence_type, input.dates);
     db.prepare('INSERT OR IGNORE INTO event_schedule_state(seminar_id) VALUES(?)').run(seminarId);
     const revision = db.prepare('SELECT revision FROM event_schedule_state WHERE seminar_id=?').get(seminarId);
-    const allTasks = tasks.listTasks(seminarId).sort((a, b) => a.id - b.id);
-    const applications = db.prepare(`SELECT task_id,template_id,template_version,base_date,relative_days
+    const allTasks = (tasks?.listTasks(seminarId)??[]).sort((a, b) => a.id - b.id);
+    const applications = legacyTasks?db.prepare(`SELECT task_id,template_id,template_version,base_date,relative_days
       FROM task_template_applications WHERE seminar_id=? AND task_id IS NOT NULL ORDER BY task_id`).all(seminarId) as {
         task_id: number; template_id: number; template_version: number; base_date: string; relative_days: number;
-      }[];
+      }[]:[];
     const items = allTasks.map((task) => {
       const source = applications.find((application) => application.task_id === task.id);
       return { task_id: task.id, version: task.version, title: task.title, status: task.status, important: task.important,
@@ -91,7 +91,7 @@ export function createRescheduleStore(db: Database.Database) {
           const item = preview.items.find((item) => item.task_id === decision.task_id)!;
           const dueDate = decision.action === 'custom' ? decision.due_date : item.proposed_due_date;
           if (dueDate !== item.current_due_date) {
-            tasks.updateTask(seminarId, item.task_id, { due_date: dueDate }, item.version, actorId);
+            tasks!.updateTask(seminarId, item.task_id, { due_date: dueDate }, item.version, actorId);
             updatedIds.push(item.task_id);
           }
           if (decision.action === 'proposed') {

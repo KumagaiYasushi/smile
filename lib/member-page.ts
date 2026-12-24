@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { createSocietyMemberStore } from './society-members.ts';
 import { createEventRoleStore } from './event-roles.ts';
 import { createStaffRosterStore } from './staff-roster.ts';
+import {TASK_RETIRED_MESSAGE} from '../types/task-retirement.ts';
 import { createTaskStore } from './tasks.ts';
 import { createTaskRoleLinkStore } from './task-role-links.ts';
 import { PREPARATION_ROLES, EVENT_DAY_ROLES, EVENT_ROLES } from '../types/event-roles.ts';
@@ -14,9 +15,9 @@ import type { MemberPageData, MemberEvent, MemberRole, MemberAlert, TaskRoleLink
 
 type EventRow = { id: number; name: string; event_type: Seminar['event_type']; dates: string; speakers: string | null;
   lecturer_name: string; lecturer_role: Seminar['lecturer_role']; external_lecturer: string };
-export function createMemberPageStore(db: Database.Database) {
+export function createMemberPageStore(db: Database.Database,{legacyTasks=false}:{legacyTasks?:boolean}={}) {
   const directory = createSocietyMemberStore(db), roles = createEventRoleStore(db), roster = createStaffRosterStore(db);
-  const tasks = createTaskStore(db), links = createTaskRoleLinkStore(db);
+  const tasks = legacyTasks?createTaskStore(db):null, links = legacyTasks?createTaskRoleLinkStore(db):null;
   function activeActor(actorId: number) {
     if (!db.prepare('SELECT id FROM auth_users WHERE id=? AND active=1').get(actorId)) throw new TaskError('ログインが必要です', 403);
   }
@@ -55,8 +56,8 @@ export function createMemberPageStore(db: Database.Database) {
         const events = (db.prepare('SELECT id FROM seminars').all() as { id: number }[]).map(({ id }): MemberEvent => {
           const row = event(id), assigned = ownRoles(id, memberId), attendance = roster.list(id).rows.find(p => p.member_id === memberId)!;
           const past = row.dates.length > 0 && row.dates.every(d => d < today);
-          const roleLinks = links.list(id);
-          const mine = tasks.listTasks(id).flatMap(task => {
+          const roleLinks = links?.list(id)??[];
+          const mine = (tasks?.listTasks(id)??[]).flatMap(task => {
             const link = roleLinks.find(p => p.task_id === task.id);
             return link && matches(link, assigned) ? [{ ...task, role_link: link, overdue: isTaskOverdue(task, today),
               due_soon: task.status !== 'DONE' && task.due_date !== null && task.due_date >= today && task.due_date <= soon }] : [];
@@ -95,15 +96,16 @@ export function createMemberPageStore(db: Database.Database) {
       }).immediate();
     },
     setTaskStatus(memberId: number, eventId: number, taskId: number, value: unknown, actorId: number) {
+      if(!legacyTasks)throw new TaskError(TASK_RETIRED_MESSAGE,410);
       return db.transaction(() => {
         activeActor(actorId); member(memberId);
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TaskError('進捗の入力形式が不正です');
         const p = value as Record<string, unknown>;
         if (Object.keys(p).some(k => !['status', 'version', 'link_version', 'role_version'].includes(k))) throw new TaskError('個人ページから変更できるのはタスク進捗のみです');
-        const link = links.read(eventId, taskId), roleData = roles.read(eventId);
+        const link = links!.read(eventId, taskId), roleData = roles.read(eventId);
         if (p.link_version !== link.version || p.role_version !== roleData.version) throw new TaskError('役割またはタスク連動が変更されています。最新情報を取得してください', 409);
         if (!matches(link, ownRoles(eventId, memberId))) throw new TaskError('このメンバーの役割に連動したタスクではありません', 403);
-        return tasks.updateTask(eventId, taskId, { status: p.status }, p.version as number, actorId);
+        return tasks!.updateTask(eventId, taskId, { status: p.status }, p.version as number, actorId);
       }).immediate();
     },
   };

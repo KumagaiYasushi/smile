@@ -2,6 +2,7 @@ import type Database from 'better-sqlite3';
 import { TaskError, todayInTokyo } from '../types/task.ts';
 import { canIssueReceipt } from '../types/participant.ts';
 import type { ParticipantRole } from '../types/participant.ts';
+import { initReceiptNameSchema } from './receipt-addressee.ts';
 
 export type IssuedReceipt = {
   id: number; seminar_id: number; participant_id: number; receipt_number: string;
@@ -20,6 +21,7 @@ export function initReceiptSchema(db: Database.Database) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, seminar_id INTEGER NOT NULL REFERENCES seminars(id) ON DELETE CASCADE,
       participant_id INTEGER NOT NULL REFERENCES participants(id) ON DELETE CASCADE, actor_id INTEGER,
       before_json TEXT, after_json TEXT NOT NULL, occurred_at TEXT NOT NULL DEFAULT(strftime('%Y-%m-%dT%H:%M:%fZ','now')));`);
+  initReceiptNameSchema(db);
 }
 export function createReceiptStore(db: Database.Database) {
   initReceiptSchema(db);

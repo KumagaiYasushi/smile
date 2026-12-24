@@ -78,6 +78,27 @@ test('administrators must complete MFA enrollment; secrets are encrypted and cod
   } finally { db.close(); }
 });
 
+test('native MFA pages only retrieve an active unexpired password challenge and never a full session', async () => {
+  const { db, auth } = fixture();
+  try {
+    const admin = await auth.createUser('admin@example.invalid', password, 'admin');
+    assert.equal(auth.getChallenge(undefined), null);
+    assert.equal(auth.getChallenge('forged'), null);
+    const challenge = await auth.login(admin.email, password);
+    assert.deepEqual(auth.getChallenge(challenge.token), { stage: 'setup', secret: challenge.secret });
+    db.prepare('UPDATE auth_users SET active=0 WHERE id=?').run(admin.id);
+    assert.equal(auth.getChallenge(challenge.token), null);
+    db.prepare('UPDATE auth_users SET active=1 WHERE id=?').run(admin.id);
+    const full = auth.verifyMfa(challenge.token, totpCode(challenge.secret));
+    assert.equal(auth.getChallenge(challenge.token), null);
+    assert.equal(auth.getChallenge(full), null);
+    const next = await auth.login(admin.email, password);
+    assert.deepEqual(auth.getChallenge(next.token), { stage: 'mfa', secret: null });
+    db.prepare('UPDATE auth_sessions SET expires_at=0').run();
+    assert.equal(auth.getChallenge(next.token), null);
+  } finally { db.close(); }
+});
+
 test('MFA fails closed without its encryption key and admin count is capped at two', async () => {
   const { db, auth } = fixture();
   try {

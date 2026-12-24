@@ -166,6 +166,14 @@ export function createAuthStore(db: Database.Database, encryptionKey?: string) {
       audit(user.id, 'login_succeeded');
       return { token: issue(user.id, 'full'), stage: 'full' as const, secret: null, uri: null };
     },
+    getChallenge(token: string | undefined) {
+      const challenge = session(token, 'password');
+      const user = challenge && userById(challenge.user_id);
+      if (!challenge || !user) return null;
+      if (user.mfa_secret) return { stage: 'mfa' as const, secret: null };
+      if (!challenge.setup_secret) return null;
+      return { stage: 'setup' as const, secret: decrypt(challenge.setup_secret) };
+    },
     verifyMfa(token: string | undefined, code: string) {
       if (!token) throw new AuthError('ログインからやり直してください');
       throttle(`mfa:${digest(token)}`, 5, CHALLENGE_SECONDS);

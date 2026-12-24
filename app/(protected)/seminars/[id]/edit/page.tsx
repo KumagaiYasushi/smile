@@ -34,9 +34,9 @@ export default function EditSeminarPage({ params }: Props) {
 
   return (
     <div>
-      <div className="mb-6">
+      <div className="mb-6 rounded-2xl border border-teal-200 bg-teal-50 p-5 sm:p-6">
         <div className="text-sm text-slate-500 mb-1">
-          <Link href={`/seminars/${id}`} className="hover:text-sky-600">← 詳細に戻る</Link>
+          <Link href={`/seminars/${id}`} className="inline-flex min-h-11 items-center font-medium text-sky-800 underline">← 詳細に戻る</Link>
         </div>
         <h1 className="text-2xl font-bold text-slate-800">セミナー編集</h1>
         <p className="text-slate-500 text-sm mt-1">{seminar.name}</p>

@@ -112,3 +112,70 @@ form[data-event-editor] :where(input,textarea)[readonly] {
   border-color: #94a3b8;
   color: #475569;
 }
+
+/* Shared visual foundation. Business-state colors stay on their own badges. */
+:root {
+  --background: #f4faff;
+  --foreground: #203449;
+  --primary: #0369a1;
+  --primary-hover: #075985;
+}
+body {
+  background: radial-gradient(ellipse at 8% 0%, #e4f8f5 0, transparent 36rem), var(--background);
+  line-height: 1.65;
+}
+.app-header {
+  background: #fff;
+  border-bottom: 1px solid #d6eaf3;
+  box-shadow: 0 3px 16px rgb(37 106 134 / 4%);
+}
+.app-brand-mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 1.1rem;
+  background: #e0f6f3;
+  color: #087f80;
+}
+.app-workspace { box-shadow: 0 8px 32px rgb(37 106 134 / 5%); }
+.app-menu { box-shadow: 0 6px 24px rgb(37 106 134 / 5%); }
+.app-menu-link { transition: background-color .15s, color .15s, box-shadow .15s; }
+.app-menu-link[aria-current="page"] { box-shadow: inset 3px 0 #0891b2; }
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 3rem;
+  border: 1px solid transparent;
+  border-radius: .9rem;
+  padding: .7rem 1.2rem;
+  font-weight: 700;
+  line-height: 1.5;
+  transition: background-color .15s, box-shadow .15s;
+}
+.ui-button-create { background: #c2410c; color: #fff; box-shadow: 0 4px 0 #9a3412; }
+.ui-button-create:hover { background: #9a3412; }
+.ui-button-secondary { border-color: #bed5e2; background: #fff; color: #155e75; }
+.ui-button-secondary:hover { background: #edf9fc; }
+/* Clear boundaries and touch targets without recoloring errors or statuses. */
+.app-workspace-content :where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="color"]):not([type="range"]), select, textarea) {
+  min-height: 2.75rem;
+  border-radius: .75rem;
+}
+.app-workspace-content :where(form, dialog) :where(button) { min-height: 2.75rem; }
+.app-workspace-content :where(dialog) { border: 1px solid #cee3ed; box-shadow: 0 16px 64px rgb(15 52 75 / 20%); border-radius: 1.25rem; }
+.app-workspace-content :where(dialog)::backdrop { background: rgb(15 44 62 / 40%); }
+:where(.app-header,.app-menu,.app-workspace-content) :where(a,button,input,select,textarea,summary):focus-visible:where(:not([aria-invalid="true"]):not(:user-invalid)) {
+  outline: 3px solid #0284c7;
+  outline-offset: 3px;
+}
+.app-workspace-content :where(button):disabled { cursor: not-allowed; }
+@media (prefers-reduced-motion: reduce) {
+  .app-menu-link,.ui-button { transition: none; }
+}
+@media print {
+  body { background: #fff !important; }
+}

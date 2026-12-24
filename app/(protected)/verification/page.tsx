@@ -16,7 +16,7 @@ export default function VerificationPage() {
         <li>「講師・サポートの出欠予定」で、外部講師・研究会講師・研究会サポートメンバーを選び、日程別の出欠予定を登録する。</li>
         <li>全イベントの「昼食の手配」で、保存後に対象・人数・費用・お店を登録・編集する。</li>
         <li>「会場台帳」で会場を登録し、イベント編集画面から選択する。</li>
-        <li>日程変更後のタスク期限、出欠予定、昼食、懇親会の情報を確認する。</li>
+        <li>日程変更後の出欠予定、昼食、懇親会の情報を確認する。</li>
         <li>「参加者・領収書」で支払方法を銀行振込にし、実際の入金額を確認して保存後、「領収書を発行」を選ぶ。</li>
       </ol>
     </section>
@@ -27,7 +27,6 @@ export default function VerificationPage() {
         <Link href={`/seminars/${event.id}`} className="rounded-lg bg-sky-800 px-4 py-2 font-bold text-white">イベントを開く</Link>
         <Link href={`/seminars/${event.id}/staff-attendance`} className="text-sky-800 underline">講師・サポートの出欠予定</Link>
         <Link href={`/seminars/${event.id}/lunch`} className="text-sky-800 underline">昼食の手配</Link>
-        <Link href={`/seminars/${event.id}/tasks`} className="text-sky-800 underline">タスク・期限管理</Link>
         <Link href={`/seminars/${event.id}/participants`} className="text-sky-800 underline">参加者・領収書</Link>
       </div>
     </article>)}</section>

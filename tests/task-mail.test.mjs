@@ -7,7 +7,7 @@ import {parseTaskMail,defaultTaskMessage} from '../types/task-message.ts';
 import {preparationSummary} from '../types/preparation-summary.ts';
 import {TaskError} from '../types/task.ts';
 const event={id:1,name:'架空の講演会',dates:['2027-06-01'],occurrence_type:'SINGLE',event_times:{},external_lecturer:{name:'架空講師'}};
-function fixture(){const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(`CREATE TABLE seminars(id INTEGER PRIMARY KEY);INSERT INTO seminars VALUES(1),(2);CREATE TABLE auth_users(id INTEGER PRIMARY KEY,email TEXT,active INTEGER);INSERT INTO auth_users VALUES(1,'member@example.invalid',1),(2,'other@example.invalid',1),(3,'inactive@example.invalid',0);`);const tasks=createTaskStore(db),mail=createTaskMailStore(db),task=tasks.createTask(1,{title:'講師の資料'},1);return {db,tasks,mail,task};}
+function fixture(){const db=new Database(':memory:');db.pragma('foreign_keys=ON');db.exec(`CREATE TABLE seminars(id INTEGER PRIMARY KEY);INSERT INTO seminars VALUES(1),(2);CREATE TABLE auth_users(id INTEGER PRIMARY KEY,email TEXT,active INTEGER);INSERT INTO auth_users VALUES(1,'member@example.invalid',1),(2,'other@example.invalid',1),(3,'inactive@example.invalid',0);`);const tasks=createTaskStore(db),mail=createTaskMailStore(db,{legacyEnabled:true}),task=tasks.createTask(1,{title:'講師の資料'},1);return {db,tasks,mail,task};}
 const draft={to:'lecturer@example.invalid',subject:'日本語の件名'.repeat(12),body:'依頼本文です。\n略歴・写真・抄録300字・800字をお願いします。'};
 test('messages validate headers, recipients, scope and versions; bundled template requests all four documents',()=>{const {db,mail,task}=fixture();try{
   const generated=defaultTaskMessage(event,task,'materials');for(const word of ['略歴','プロフィール写真','抄録300文字','抄録800文字'])assert.ok(generated.body.includes(word));assert.equal(generated.to,'');
@@ -53,5 +53,19 @@ test('latest task request can regenerate a template while saved drafts and sent 
     const sent=await mail.send(event,task.id,updated.version,1,gateway,'https://app.example.invalid');
     mail.template(event,task.id);assert.deepEqual(mail.read(event,task.id),sent);
     assert.throws(()=>mail.save(event,task.id,{...generated,to:draft.to,version:sent.version},1),{status:409});
+  }finally{db.close();}
+});
+
+test('retired defaults reject drafts and sending, never poll Gmail or update archived task mail',async()=>{
+  const {db,task}=fixture();
+  try{
+    const retired=createTaskMailStore(db),before=db.prepare('SELECT * FROM event_tasks ORDER BY id').all();
+    const gateway={status(){throw new Error('Gmail must not be consulted');},request(){throw new Error('Gmail must not be contacted');}};
+    assert.throws(()=>retired.read({id:1},task.id),{status:410});
+    assert.throws(()=>retired.save({id:1},task.id,{version:0,to:'fake@example.invalid',subject:'old',body:'old'},1),{status:410});
+    await assert.rejects(retired.send({id:1},task.id,0,1,gateway,'https://example.invalid'),{status:410});
+    assert.deepEqual(await retired.sync(1,gateway),{updated:0});
+    assert.deepEqual(db.prepare('SELECT * FROM event_tasks ORDER BY id').all(),before);
+    assert.equal(db.prepare('SELECT count(*) n FROM event_task_mail').get().n,0);
   }finally{db.close();}
 });

@@ -6,6 +6,7 @@ import {eventSpeakers} from '@/types/speaker';
 import { useState, useId, useRef, isValidElement, cloneElement } from 'react';
 import {flagFieldError,clearFieldError} from '@/components/FormValidationFeedback';
 import { useRouter } from 'next/navigation';
+import { parseEventCapacity } from '@/types/event-capacity';
 import { Seminar, SeminarSubmission, EventType, EVENT_TYPE_LABELS, DeliveryMethod, DELIVERY_METHOD_LABELS } from '@/types/seminar';
 import Link from 'next/link';
 import { emptySocialGathering, parseSocialGathering } from '@/types/social-gathering';
@@ -28,6 +29,19 @@ import EventTimesEditor from '@/components/EventTimesEditor';
 import { OCCURRENCE_LABELS, validateOccurrences, parseEventTimes } from '@/types/event-schedule';
 import type { OccurrenceType, EventTimes } from '@/types/event-schedule';
 
+const FORM_SECTIONS=[
+  {title:'基本情報',label:'基本情報',description:'イベント名・開催日・開催方法・内容'},
+  {title:'演者・テーマ',label:'演者・テーマ',description:'登壇する講師とテーマを登録'},
+  {title:'イベント当日の出欠',label:'当日の出欠',description:'講師・サポートの参加予定を確認'},
+  {title:'役割担当',label:'役割担当',description:'準備と当日の担当者を設定'},
+  {title:'打ち合わせ',label:'打ち合わせ',description:'日時・開催方法・参加者を設定'},
+  {title:'参加費',label:'参加費',description:'職種別の金額・再受講料金・参加対象'},
+  {title:'会場',label:'会場',description:'会場台帳から選択、所在地と費用を確認'},
+  {title:'昼食の手配',label:'昼食の手配',description:'開催日ごとの昼食と手配内容'},
+  {title:'懇親会',label:'懇親会',description:'開催内容・会費・出欠予定'},
+  {title:'メモ',label:'メモ',description:'運営に必要な補足を記入'},
+];
+
 type Props = {
   initial?: Partial<Seminar>;
   onSubmit: (data: SeminarSubmission) => Promise<void>;
@@ -40,6 +54,16 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
   const [roleDate,setRoleDate]=useState(initial?.dates?.[0]??'');
   const router = useRouter();
   const formRef=useRef<HTMLFormElement>(null);
+  const formId=useId();
+  function jumpTo(event:React.MouseEvent<HTMLAnchorElement>,title?:string){
+    event.preventDefault();
+    const target=title?Array.from(formRef.current?.querySelectorAll<HTMLDetailsElement>('[data-form-section]')??[]).find(section=>section.dataset.formSection===title):formRef.current?.querySelector<HTMLElement>('[data-save-actions]');
+    if(!target)return;
+    if(target instanceof HTMLDetailsElement)target.open=true;
+    const focus=target instanceof HTMLDetailsElement?target.querySelector('summary'):target;
+    focus?.focus({preventScroll:true});
+    target.scrollIntoView({block:'start',behavior:'auto'});
+  }
   const registration=useEventRegistration(initial?.id);
   const meetings=useMeetingDraft(initial?.id);
   const roles=useEventRoles(initial?.id);
@@ -47,6 +71,7 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
   const [error, setError] = useState('');
 
   const [name, setName] = useState(initial?.name ?? '');
+  const [capacity, setCapacity] = useState(initial?.capacity == null ? '' : String(initial.capacity));
   const [eventType, setEventType] = useState<EventType>(initial?.event_type ?? 'SEMINAR');
   const deliveryMethod=initial?.delivery_method??undefined;
   const guest=speakers.find(p=>p.role==='EXTERNAL_LECTURER');
@@ -128,6 +153,7 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
         lecturer_role: lecturerRole==='EXTERNAL_LECTURER'?null:lecturerRole ? lecturerRole as 'EXTERNAL_LECTURER' | 'SOCIETY_LECTURER' : null,
         social_gathering: gathering,
         name: name.trim(),
+        capacity: parseEventCapacity(capacity === '' ? null : Number(capacity)),
         dates: dates.filter((d) => d.trim()),
         content,
         lecturer_name: lecturerRole==='EXTERNAL_LECTURER'?'':lecturerName,
@@ -155,13 +181,21 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
 
   return (
     <form ref={formRef} data-stable-editor data-event-editor {...stableScroll} noValidate onSubmit={handleSubmit} className="space-y-4">
+      <section aria-label="入力項目の案内" className="rounded-2xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-bold text-sky-950">入力する項目</h2><p className="mt-1 text-sm text-slate-600">基本情報から入力し、必要な項目を開いて設定してください。</p></div>
+          <a href={`#${formId}-save`} onClick={event=>jumpTo(event)} className="ui-button ui-button-secondary text-sm">保存操作へ移動 ↓</a>
+        </div>
+        <nav aria-label="入力項目へ移動" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">{FORM_SECTIONS.map((section,index)=><a key={section.title} href={`#${formId}-section-${index}`} onClick={event=>jumpTo(event,section.title)} className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm font-medium text-sky-900 hover:bg-cyan-50"><span aria-hidden="true" className="text-xs font-bold text-teal-700">{String(index+1).padStart(2,'0')}</span><span>{section.label}</span></a>)}</nav>
+        <p className="mt-3 text-xs text-slate-600">必須の表示がある項目を入力してください。追加した講師など、選択内容によって入力が必要になる項目もあります。</p>
+      </section>
       {error && (
         <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
           {error}
         </div>
       )}
 
-      <Section title="基本情報">
+      <Section formId={formId} title="基本情報">
         <div>
           <label htmlFor="event-type" className="block text-sm font-medium text-slate-700 mb-1.5">イベント種別</label>
           <select id="event-type" value={eventType} onChange={(e) => setEventType(e.target.value as EventType)} className={inputClass}>
@@ -182,6 +216,10 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
           />
         </Field>
 
+        <Field label="イベント定員（人）">
+          <input aria-label="イベント定員（人）" type="number" min="0" max={Number.MAX_SAFE_INTEGER} step="1" value={capacity} onChange={e => setCapacity(e.target.value)} className={inputClass} />
+          <p className="mt-1 text-xs text-slate-500">空欄は未設定、0は定員0人です。会場の収容人数とは別に保存します。</p>
+        </Field>
         <Field label="開催回数" required>
           <select required data-occurrence value={occurrence} onChange={e => setOccurrence(e.target.value as OccurrenceType | '')} className={inputClass}>
             <option value="" disabled>選択してください</option>
@@ -192,7 +230,7 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
         <Field label="日程">
           {initial?.id ? <div className="space-y-2 text-sm">
             <p>{validDates.join('、') || '日程未定'}</p>
-            <Link href={`/seminars/${initial.id}/reschedule`} className="text-sky-800 underline">開催日・期限変更でプレビューする</Link>
+            <Link href={`/seminars/${initial.id}/reschedule`} className="text-sky-800 underline">開催日変更でプレビューする</Link>
           </div> : <div className="space-y-2">
             {dates.map((d, i) => (
               <div key={i} className="flex gap-2 items-center">
@@ -240,30 +278,30 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
         </Field>
       </Section>
 
-      <Section title="演者・テーマ"><SpeakerFields value={speakers} onChange={setSpeakers} dates={validDates} multiple={occurrence==='MULTIPLE'}/></Section>
+      <Section formId={formId} title="演者・テーマ"><SpeakerFields value={speakers} onChange={setSpeakers} dates={validDates} multiple={occurrence==='MULTIPLE'}/></Section>
 
-      <Section title="イベント当日の出欠">
+      <Section formId={formId} title="イベント当日の出欠">
         {registration.loading&&<p className="text-sm text-slate-500">出欠・昼食を読み込み中…</p>}
         {registration.error&&<p role="alert" className="text-sm text-red-700">{registration.error}</p>}
         {!registration.loading&&<button type="button" disabled={saving} onClick={registration.reload} className="text-sm text-sky-800 underline">出欠・昼食を再取得</button>}
         {registration.roster&&<StaffRosterBoard speakers={speakers} date={roleDate} onDateChange={setRoleDate} eventId={initial?.id?String(initial.id):undefined} roster={{...registration.roster,dates:validDates}} disabled={saving||registration.loading||meetings.loading||roles.loading} filter="ALL" onDraftChange={(row,date,response)=>{registration.setResponse(row,date,response);if(registration.roster)roles.removeAbsentDayAssignees({...registration.roster,dates:validDates,rows:registration.roster.rows.map(p=>p.member_id===row.member_id?{...p,responses:{...p.responses,[date]:response}}:p)});}}/>}
       </Section>
 
-      <Section title="役割担当">
+      <Section formId={formId} title="役割担当">
         {roles.loading&&<p className="text-sm text-slate-500">担当・名簿を読み込み中…</p>}
         {roles.error&&<p role="alert" className="text-sm text-red-700">{roles.error}</p>}
         <button type="button" disabled={saving||roles.loading} onClick={roles.reload} className="text-sm text-sky-800 underline">担当・名簿を再取得</button>
         <EventRoleFields date={roleDate} onDateChange={setRoleDate} data={roles.data} attendance={registration.roster?{...registration.roster,dates:validDates}:undefined} disabled={saving||roles.loading||registration.loading||!!roles.error||!!registration.error} onToggle={roles.toggle}/>
       </Section>
 
-      <Section title="打ち合わせ">
+      <Section formId={formId} title="打ち合わせ">
         {!initial?.id&&<p className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm font-medium text-sky-950">打ち合わせ日程調整はイベントの登録後に設定してください。</p>}
         {meetings.error&&<p role="alert" className="text-red-700">{meetings.error}</p>}
         {meetings.loading?<p>打ち合わせを読み込み中…</p>:<button type="button" onClick={meetings.reload} disabled={saving} className="text-sm text-sky-800 underline">打ち合わせを再取得</button>}
         <MeetingFields plans={meetings.plans} members={meetings.members} disabled={saving||meetings.loading||!!meetings.error} onAdd={meetings.add} onChange={meetings.update} onRemove={meetings.remove}/>
       </Section>
 
-      <Section title="参加費">
+      <Section formId={formId} title="参加費">
         {occurrence==='MULTIPLE'&&<h3 className="font-medium">複数回合計金額</h3>}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Field label="歯科衛生士（円）">
@@ -307,7 +345,7 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
         </fieldset>
       </Section>
 
-      <Section title="会場">
+      <Section formId={formId} title="会場">
         {allOnline && <p className="text-sm text-slate-500">配信拠点などの内部記録に使用できます。オンライン開催の案内文には会場を掲載しません。</p>}
         <VenuePicker value={venueId} onSelect={(id, location) => { setVenueId(id); if (location !== undefined) setVenue(location); }} onReferenceFee={fee => setVenueFee(String(fee))} />
         <Field label="会場名・住所">
@@ -332,16 +370,16 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
         </Field>
       </Section>
 
-      <Section title="昼食の手配">
+      <Section formId={formId} title="昼食の手配">
         <RegistrationLunchFields dates={validDates} plans={registration.lunch} disabled={saving||registration.loading||meetings.loading||roles.loading} onAdd={registration.addLunch} onChange={registration.updateLunch} onRemove={registration.removeLunch} getCounts={date=>registration.getLunchCounts(date,external)}/>
         {initial?.id && <Link href={`/seminars/${initial.id}/lunch`} className="inline-block text-sm text-sky-800 underline">昼食の手配を登録・確認する</Link>}
       </Section>
 
-      <Section title="懇親会">
+      <Section formId={formId} title="懇親会">
         <fieldset data-social aria-label="懇親会の入力"><SocialGatheringEditor value={social} onChange={setSocial} members={meetings.members} external={external} dates={validDates}/></fieldset>
       </Section>
 
-      <Section title="メモ">
+      <Section formId={formId} title="メモ">
         <Field label="その他メモ">
           <textarea
             value={notes}
@@ -354,53 +392,44 @@ export default function SeminarForm({ initial, onSubmit, submitLabel }: Props) {
       </Section>
 
       {error&&<p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <p className="text-xs text-slate-500">保存すると、外部講師ありは登壇依頼・資料一括依頼・参加者確認メールの3件、なしは確認メール1件の基本タスクを設定します。期限・担当者は登録後に編集できます。</p>
-      <div aria-label="イベントの保存操作" className="mt-8 flex flex-wrap items-center justify-between gap-6 border-t border-slate-200 bg-white p-4">
-        <button
-          type="button"
-          disabled={saving}
-          onClick={() => {if(confirm('入力中の変更を保存せずに戻りますか？'))router.back();}}
-          className="px-5 py-2.5 rounded-lg border border-slate-300 text-slate-600 text-sm font-medium hover:bg-slate-50 transition-colors"
-        >
-          キャンセル
-        </button>
-        <button
-          type="submit"
-          disabled={saving||registration.loading||meetings.loading||roles.loading}
-          className="px-6 py-2.5 rounded-lg bg-sky-700 text-white text-sm font-bold hover:bg-sky-600 disabled:opacity-50 transition-colors"
-        >
-          {saving ? '保存中...' : submitLabel}
-        </button>
+      <div id={`${formId}-save`} data-save-actions tabIndex={-1} aria-label="イベントの保存操作" className="mt-8 scroll-mt-8 space-y-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 sm:p-5">
+        <div><h2 className="font-bold text-sky-950">内容を確認して登録・保存</h2><p className="mt-1 text-sm text-slate-600">最後に入力内容を確認し、下のボタンで登録・保存してください。</p></div>
+        <p className="text-xs leading-relaxed text-slate-600">イベントの基本情報や入力した設定を登録・保存します。内容を確認してから操作してください。</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button type="button" disabled={saving} onClick={()=>{if(confirm('入力中の変更を保存せずに戻りますか？'))router.back();}} className="ui-button ui-button-secondary text-sm disabled:opacity-50">キャンセル</button>
+          <button type="submit" disabled={saving||registration.loading||meetings.loading||roles.loading} className="ui-button bg-sky-700 text-sm text-white shadow-sm hover:bg-sky-800 disabled:opacity-50">{saving?'保存中...':submitLabel}</button>
+        </div>
       </div>
     </form>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <details data-form-section={title} open={title==='基本情報'} className="scroll-mt-36 rounded-xl border border-slate-400 bg-sky-50 p-4">
-      <summary className="cursor-pointer select-none text-sky-950"><h2 className="inline text-base font-bold">{title==='演者・テーマ'?'演者登録（複数名登録可）':title}</h2><span className="ml-3 text-xs text-slate-500">開く・閉じる</span></summary>
-      <div className="mt-4 space-y-4 border-t border-slate-300 pt-4">{children}</div>
-    </details>
-  );
+function Section({title,formId,children}:{title:string;formId:string;children:React.ReactNode}) {
+  const index=FORM_SECTIONS.findIndex(section=>section.title===title);
+  const section=FORM_SECTIONS[index];
+  return <details id={`${formId}-section-${index}`} data-form-section={title} open={title==='基本情報'} className="group/section scroll-mt-6 rounded-2xl border border-sky-200 bg-white p-4 shadow-sm sm:p-5">
+    <summary className="cursor-pointer list-none select-none rounded-lg text-sky-950 [&::-webkit-details-marker]:hidden">
+      <span className="flex min-h-12 items-center gap-3">
+        <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-teal-50 text-sm font-bold text-teal-800">{String(index+1).padStart(2,'0')}</span>
+        <span className="min-w-0 flex-1"><h2 className="text-base font-bold">{title==='演者・テーマ'?'演者登録（複数名登録可）':title}</h2><span className="mt-0.5 block text-xs leading-relaxed text-slate-600">{section?.description}</span></span>
+        <span aria-hidden="true" className="shrink-0 text-xl text-sky-700 group-open/section:rotate-180">⌄</span>
+      </span>
+    </summary>
+    <div className="mt-4 space-y-5 border-t border-sky-100 pt-5">{children}</div>
+  </details>;
 }
 
-function Field({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
-  const id = useId();
-  const control = isValidElement<{ id?: string }>(children) && typeof children.type === 'string' && ['input', 'select', 'textarea'].includes(children.type);
-  if (!control) return <fieldset>
-    <legend className="block text-sm font-medium text-slate-700 mb-1.5">{label}{required && <span className="text-red-500 ml-1">*</span>}</legend>
-    {children}
-  </fieldset>;
-  return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-slate-700 mb-1.5">
-        {label}
-        {required && <span className="text-red-500 ml-1">*</span>}
-      </label>
-      {cloneElement(children, { id })}
-    </div>
-  );
+function FieldBadge({required}:{required?:boolean}) {
+  return <span aria-hidden="true" className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${required?'bg-orange-50 text-orange-900':'bg-slate-100 text-slate-600'}`}>{required?'必須':'任意'}</span>;
+}
+function Field({label,required,children}:{label:string;required?:boolean;children:React.ReactNode}) {
+  const id=useId();
+  const control=isValidElement<{id?:string}>(children)&&typeof children.type==='string'&&['input','select','textarea'].includes(children.type);
+  if(!control)return <fieldset><legend className="mb-2 text-sm font-bold text-slate-700">{label}<span className="ml-2"><FieldBadge required={required}/></span></legend>{children}</fieldset>;
+  return <div>
+    <div className="mb-2 flex flex-wrap items-center gap-2"><label htmlFor={id} className="text-sm font-bold text-slate-700">{label}</label><FieldBadge required={required}/></div>
+    {cloneElement(children,{id})}
+  </div>;
 }
 
 const inputClass =

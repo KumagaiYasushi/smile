@@ -1,5 +1,5 @@
 export function participantFormScript(endpoint:string,token:string){return `// Googleフォームのスクリプトエディタに貼り付け、項目名を実際のフォームと合わせてください。
-const SMILE = ${JSON.stringify({endpoint,token,fields:{name:'氏名',email:'メールアドレス',role:'職種',phone:'電話番号',receipt_name:'領収書宛名'}},null,2)};
+const SMILE = ${JSON.stringify({endpoint,token,fields:{name:'氏名',name_kana:'ふりがな',email:'メールアドレス',role:'職種',phone:'電話番号',receipt_name:'領収書宛名'}},null,2)};
 function setupSmile() {
   const form = FormApp.getActiveForm();
   if (!form) throw new Error('申込用Googleフォームのスクリプトエディタで実行してください');
@@ -13,7 +13,7 @@ function submitSmile(e) {
   e.response.getItemResponses().forEach(r => { values[r.getItem().getTitle()] = String(r.getResponse()); });
   const f = SMILE.fields;
   const role = values[f.role] === '歯科衛生士' ? 'dental_hygienist' : values[f.role] === '歯科医師' ? 'dentist' : 'other';
-  const payload = {response_id: FormApp.getActiveForm().getId() + ':' + e.response.getId(), name: values[f.name] || '', email: e.response.getRespondentEmail() || values[f.email] || '', role, phone: values[f.phone] || '', receipt_name: values[f.receipt_name] || ''};
+  const payload = {response_id: FormApp.getActiveForm().getId() + ':' + e.response.getId(), name: values[f.name] || '', name_kana: values[f.name_kana] || '', email: e.response.getRespondentEmail() || values[f.email] || '', role, phone: values[f.phone] || '', receipt_name: values[f.receipt_name] || ''};
   const key = 'SMILE_PENDING_' + e.response.getId();
   PropertiesService.getScriptProperties().setProperty(key, JSON.stringify(payload));
   sendSmile(key,payload);
