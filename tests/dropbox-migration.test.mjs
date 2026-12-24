@@ -14,6 +14,7 @@ import { createDropboxBackup, connectDropbox, storeDropboxConnection, dropboxCon
 import { persistentReviewSettings, verifyPersistentReviewStore } from '../lib/persistent-review.ts';
 import { parseMigrationSource, importDropboxMigration } from '../lib/dropbox-migration.ts';
 import { migrationDropboxMock, mockClient, mockFolder } from './helpers/dropbox-migration-mock.mjs';
+import { privateTerminal } from './helpers/private-terminal.mjs';
 
 async function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'smile-dropbox-migration-')), project = join(root, 'mac'), active = join(project, 'data/verification'), mount = join(root, 'disk'), backupRoot = join(root, 'backups');
@@ -164,4 +165,86 @@ test('standalone Mac preparation runs the installed backup code and emits only a
     const blocked = spawnSync(process.execPath, ['scripts/prepare-server-migration.mjs', f.project], { env: { ...process.env, PATH: tools + ':' + process.env.PATH }, encoding: 'utf8', timeout: 5000 });
     assert.equal(blocked.status, 1); assert.ok(!blocked.stdout.includes('SMILE_MIGRATION_INFO='));
   } finally { f.close(); }
+});
+
+function treeBytes(directory, prefix = '') {
+  const result = {};
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const relative = join(prefix, entry.name), path = join(directory, entry.name);
+    if (entry.isDirectory()) Object.assign(result, treeBytes(path, relative));
+    else result[relative] = createHash('sha256').update(readFileSync(path)).digest('hex');
+  }
+  return result;
+}
+
+test('new-password Mac helper creates a fresh copy from live source, preserves old archives/settings, and migrates with the new password while keeping original login', async () => {
+  const f = await fixture();
+  try {
+    symlinkSync(resolve('lib'), join(f.project, 'lib'), 'dir');
+    const original = createDropboxBackup(f.active, { manager: createAutomaticBackup(f.active, { enabled: true, backupRoot: f.backupRoot }), backupRoot: f.backupRoot, fetcher: f.mock.fetcher });
+    const previous = await original.sync(true);
+    const before = treeBytes(f.backupRoot), runtime = readFileSync(join(f.active, 'runtime.json'));
+    const tools = join(f.root, 'bin'); mkdirSync(tools); writeFileSync(join(tools, 'lsof'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+    const temporary = join(f.root, 'temporary'); mkdirSync(temporary);
+    const remote = join(f.root, 'synthetic-remote'); mkdirSync(remote);
+    const seed = [...f.mock.files.values()].map(file => {
+      const path = join(remote, file.name); writeFileSync(path, file.bytes, { mode: 0o600 }); return { name: file.name, path };
+    });
+    writeFileSync(join(remote, 'migration-seed.json'), JSON.stringify(seed));
+    const newPassword = randomBytes(24).toString('base64url');
+    const result = privateTerminal([process.execPath, 'scripts/prepare-server-migration-new-password.mjs', f.project],
+      ['新しい移行用パスワード（非表示）：', '同じ新しいパスワードをもう一度（非表示）：'], [newPassword, newPassword],
+      { PATH: tools + ':' + process.env.PATH, TMPDIR: temporary, SMILE_REVIEW_BACKUP_ROOT: f.backupRoot, SMILE_MIGRATION_FIXTURE_DIR: remote,
+        NODE_OPTIONS: '--import=' + pathToFileURL(resolve('tests/helpers/dropbox-migration-mock.mjs')).href });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes('新しい移行用コピーの保存・取得・復元照合が完了'));
+    const descriptor = parseMigrationSource(JSON.parse(result.stdout.split('\n').find(line => line.startsWith('SMILE_MIGRATION_INFO=')).slice('SMILE_MIGRATION_INFO='.length)));
+    assert.notEqual(descriptor.file_name, previous.latest.file_name);
+    const archive = join(remote, descriptor.file_name), checked = await inspectEncryptedSnapshot(archive, newPassword);
+    assert.equal(checked.version, descriptor.manifest_hash); assert.equal(checked.paid_total, '8800');
+    await assert.rejects(inspectEncryptedSnapshot(archive, f.password));
+    assert.deepEqual(treeBytes(f.backupRoot), before); assert.deepEqual(readFileSync(join(f.active, 'runtime.json')), runtime);
+    for (const file of seed) assert.deepEqual(readFileSync(file.path), [...f.mock.files.values()].find(item => item.name === file.name).bytes);
+    assert.deepEqual(readdirSync(temporary), []);
+    for (const secret of [f.password, newPassword, f.key, f.connection.refresh_token]) assert.ok(!(result.stdout + result.stderr).includes(secret));
+    const server = migrationDropboxMock([{ name: descriptor.file_name, bytes: readFileSync(archive) }]);
+    const imported = await importDropboxMigration(f.settings, descriptor, f.connection, newPassword, server.fetcher, f.mountInfo);
+    assert.equal(imported.version, descriptor.manifest_hash);
+    const db = new Database(join(f.settings.directory, 'seminars.db'));
+    try {
+      const auth = createAuthStore(db, JSON.parse(readFileSync(join(f.settings.directory, 'runtime.json'))).mfa_key);
+      assert.equal((await auth.login('review@example.invalid', f.password)).stage, 'full');
+      assert.equal(db.prepare('SELECT amount FROM participant_receipts').get().amount, 8800);
+      assert.equal(db.prepare('SELECT body FROM event_mail_drafts').get().body, 'Keep draft');
+    } finally { db.close(); }
+    const manager = createAutomaticBackup(f.settings.directory, { enabled: true, backupRoot: f.settings.backupRoot, projectRoot: process.cwd() });
+    const saved = await createDropboxBackup(f.settings.directory, { manager, backupRoot: f.settings.backupRoot, fetcher: server.fetcher }).sync(true);
+    const copy = join(f.root, 'new-server.smilebackup'); writeFileSync(copy, [...server.files.values()].find(item => item.name === saved.latest.file_name).bytes);
+    assert.equal((await inspectEncryptedSnapshot(copy, newPassword)).paid_total, '8800');
+  } finally { f.close(); }
+});
+
+test('new-password Mac helper rejects short/overlong/mismatched input and provider corruption, cleans temporary settings and never modifies existing settings/backups', async () => {
+  for (const mode of ['short', 'overlong', 'mismatch', 'corrupt']) {
+    const f = await fixture();
+    try {
+      symlinkSync(resolve('lib'), join(f.project, 'lib'), 'dir');
+      const before = treeBytes(f.backupRoot), password = randomBytes(24).toString('base64url');
+      const tools = join(f.root, 'bin'); mkdirSync(tools); writeFileSync(join(tools, 'lsof'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+      const temporary = join(f.root, 'temporary'); mkdirSync(temporary);
+      const remote = join(f.root, 'synthetic-remote'); mkdirSync(remote);
+      const hook = join(f.root, 'broken-provider.mjs');
+      writeFileSync(hook, `import{migrationDropboxMock}from ${JSON.stringify(pathToFileURL(resolve('tests/helpers/dropbox-migration-mock.mjs')).href)};const m=migrationDropboxMock([],process.env.SMILE_MIGRATION_FIXTURE_DIR);m.failures.changedBytes=true;globalThis.fetch=m.fetcher;`);
+      const prompts = ['新しい移行用パスワード（非表示）：'];
+      const answers = [mode === 'short' ? 'short' : mode === 'overlong' ? password.repeat(10) : password];
+      if (!['short', 'overlong'].includes(mode)) { prompts.push('同じ新しいパスワードをもう一度（非表示）：'); answers.push(mode === 'mismatch' ? 'different-password-12345' : password); }
+      const result = privateTerminal([process.execPath, 'scripts/prepare-server-migration-new-password.mjs', f.project], prompts, answers,
+        { PATH: tools + ':' + process.env.PATH, TMPDIR: temporary, SMILE_REVIEW_BACKUP_ROOT: f.backupRoot, SMILE_MIGRATION_FIXTURE_DIR: remote,
+          NODE_OPTIONS: '--import=' + pathToFileURL(mode === 'corrupt' ? hook : resolve('tests/helpers/dropbox-migration-mock.mjs')).href });
+      assert.equal(result.status, 1, mode + result.stderr); assert.ok(!result.stdout.includes('SMILE_MIGRATION_INFO='));
+      assert.deepEqual(treeBytes(f.backupRoot), before); assert.deepEqual(readdirSync(temporary), []);
+      for (const secret of [password, f.key, f.connection.refresh_token]) assert.ok(!(result.stdout + result.stderr).includes(secret));
+      assert.equal(f.db.prepare('SELECT paid_amount FROM participants').get().paid_amount, 8800);
+    } finally { f.close(); }
+  }
 });
