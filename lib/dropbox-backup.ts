@@ -85,6 +85,44 @@ export function storeDropboxConnection(directory: string, connection: Omit<Conne
   const data = { kind: 'smile-dropbox-v1', source: sha(resolve(directory)), ...connection }; atomic(path, data);
   return path;
 }
+
+/** Read one explicitly selected encrypted copy. No active DB or connection settings are written. */
+export async function downloadDropboxSnapshot(c: Awaited<ReturnType<typeof connectDropbox>>, name: string, output: string, fetcher: typeof fetch = fetch) {
+  if (!/^smile-[a-f0-9]{12}-daily-\d{8}-[a-f0-9]{16}\.smilebackup$/.test(name)) issue('Macで確認した保存名を指定してください。');
+  safe(output);
+  const token = await responseJson(await fetcher('https://api.dropboxapi.com/oauth2/token', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: c.refresh_token, client_id: c.client_id }) }));
+  if (typeof token.access_token !== 'string' || !token.access_token) issue();
+  const headers = { Authorization: 'Bearer ' + token.access_token, 'Dropbox-API-Path-Root': headerJson({ '.tag': 'root', root: c.namespace }) };
+  const rpc = async (path: string) => responseJson(await fetcher('https://api.dropboxapi.com/2/files/get_metadata', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(30000), headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ path }) }));
+  const folder = await rpc(c.folder_id);
+  if (folder['.tag'] !== 'folder' || folder.id !== c.folder_id || typeof folder.path_lower !== 'string' || writableShareId(folder) !== c.shared_folder_id) issue('Dropbox共有先または権限が変わっています。保存先を確認してください。');
+  const folderPath = folder.path_lower as string;
+  function metadata(value: Record<string, unknown>) {
+    if (value['.tag'] !== undefined && value['.tag'] !== 'file' || typeof value.id !== 'string' || !/^id:[a-zA-Z0-9_-]+$/.test(value.id) || typeof value.rev !== 'string' || !value.rev || value.name !== name || !Number.isSafeInteger(value.size) || Number(value.size) <= 53 || Number(value.size) > ARCHIVE_LIMIT || typeof value.content_hash !== 'string' || !/^[a-f0-9]{64}$/.test(value.content_hash) || typeof value.path_lower !== 'string' || !value.path_lower.startsWith(folderPath + '/')) issue('Dropboxの保存内容を確認できません。');
+    return value as unknown as FileMeta;
+  }
+  const remote = metadata(await rpc(c.folder_id + '/' + name));
+  const response = await fetcher('https://content.dropboxapi.com/2/files/download', { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(120000), headers: { ...headers, 'Dropbox-API-Arg': headerJson({ path: remote.id }) } });
+  if (!response.ok || !response.body) { await response.body?.cancel(); issue('Dropboxから選択したコピーを取得できませんでした。'); }
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined, fd: number | undefined, created = false;
+  try {
+    const returned = metadata(JSON.parse(response.headers.get('Dropbox-API-Result') ?? '{}'));
+    if (returned.id !== remote.id || returned.rev !== remote.rev || returned.size !== remote.size || returned.content_hash !== remote.content_hash) issue('取得中にDropboxのコピーが変わりました。');
+    fd = openSync(output, 'wx', 0o600); created = true; reader = response.body.getReader(); let bytes = 0;
+    for (;;) {
+      const part = await reader.read(); if (part.done) break; bytes += part.value.length;
+      if (bytes > remote.size || bytes > ARCHIVE_LIMIT) issue('取得したコピーの容量が一致しません。');
+      let written = 0; while (written < part.value.length) written += writeSync(fd, part.value, written, part.value.length - written);
+    }
+    closeSync(fd); fd = undefined;
+    if (bytes !== remote.size || dropboxContentHash(output) !== remote.content_hash) issue('取得したコピーの内容が一致しません。');
+    return { id: remote.id, revision: remote.rev, name: remote.name, content_hash: remote.content_hash };
+  } catch {
+    if (created) rmSync(output, { force: true });
+    issue('Dropboxから取得したコピーを確認できませんでした。データは配置していません。');
+  } finally { if (fd !== undefined) closeSync(fd); if (reader) await reader.cancel(); else await response.body.cancel(); }
+}
 function connection(path: string, source: string): Connection {
   const c = load(path);
   if (c.kind !== 'smile-dropbox-v1' || c.source !== source || typeof c.client_id !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(c.client_id) || typeof c.refresh_token !== 'string' || c.refresh_token.length < 8 || c.refresh_token.length > 16384 || typeof c.namespace !== 'string' || !/^\d+$/.test(c.namespace) || typeof c.folder_id !== 'string' || !/^id:[a-zA-Z0-9_-]+$/.test(c.folder_id) || typeof c.folder !== 'string' || typeof c.shared_folder_id !== 'string' || typeof c.key !== 'string' || !/^[a-f0-9]{64}$/.test(c.key) || typeof c.salt !== 'string' || !/^[a-f0-9]{32}$/.test(c.salt)) issue('Dropboxの接続設定を確認してください。');

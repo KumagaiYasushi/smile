@@ -17,7 +17,7 @@ function safe(path: string) {
 function durable(path: string) { const fd = openSync(path, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
 
 /** First placement only, from an authenticated encrypted snapshot. Never replaces a store. */
-export async function importPersistentReview(settings: Settings, archive: string, password: string, mountInfo?: string) {
+export async function importPersistentReview(settings: Settings, archive: string, password: string, mountInfo?: string, expectedManifest?: string) {
   verifyPersistentReviewMount(settings, mountInfo);
   safe(settings.directory); safe(archive);
   if (existsSync(settings.directory)) throw new PersistentReviewError('保存先が既に存在します。上書きや再初期化は行いません。');
@@ -30,6 +30,7 @@ export async function importPersistentReview(settings: Settings, archive: string
   try {
     temporary = mkdtempSync(join(settings.mountPath, '.smile-import-work-')); chmodSync(temporary, 0o700);
     const result = await withEncryptedSnapshot(archive, password, async (source, check) => {
+      if (expectedManifest !== undefined && check.version !== expectedManifest) throw new PersistentReviewError('Macで確認した保存時点と一致しません。データは配置しません。');
       // Parent and target are rechecked after decryption; an existing directory is never reused.
       safe(settings.directory);
       mkdirSync(dirname(settings.directory), { recursive: true, mode: 0o700 });
